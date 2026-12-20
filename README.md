@@ -658,3 +658,7 @@ PyPI 上传、公开安装源码核验，再创建或补齐 GitHub Release。
 ---
 
 ## 📊 版本历史
+
+
+## Companion Project / 鐢熸€佸崗鍚宍n
+- **[ssh-echo](https://github.com/Echoqili/ssh-echo)** 鈥?SSH-Echo Desktop Client锛氬熀浜?Tauri 2 + React 19 + Rust 鏋勫缓鐨勮交閲忕骇妗岄潰 SSH 瀹㈡埛绔紝闆嗘垚缁堢銆丼FTP銆佹暟鎹簱銆丏ocker銆丮CP 涓?AI 鑳藉姏銆傚懡浠よ/AI 瀹㈡埛绔?MCP 鍚庣閫夋湰浠撳簱 `ssh-licco`锛屽浘褰㈠寲妗岄潰宸ヤ綔鍙伴€?`ssh-echo`銆俙n
