@@ -30,14 +30,17 @@ def get_version():
                 return version
     return None
 
-def _fetch_github_oidc_token():
-    """在 GitHub Actions 环境中获取受众为 mcp-registry 的 OIDC Token。"""
+OIDC_AUDIENCES = ("https://registry.modelcontextprotocol.io", "mcp-registry")
+
+
+def _fetch_github_oidc_token(audience: str = OIDC_AUDIENCES[0]):
+    """在 GitHub Actions 环境中获取指定 audience 的 OIDC Token。"""
     req_url = os.getenv("ACTIONS_ID_TOKEN_REQUEST_URL", "")
     req_token = os.getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
     if not req_url or not req_token:
         return None
     sep = "&" if "?" in req_url else "?"
-    url = f"{req_url}{sep}audience=mcp-registry"
+    url = f"{req_url}{sep}audience={audience}"
     try:
         response = requests.get(
             url,
@@ -53,33 +56,15 @@ def _fetch_github_oidc_token():
         return None
 
 
-def login_registry():
-    """登录 MCP Registry（GitHub Actions 优先使用 OIDC，本地回退到 GITHUB_TOKEN）。"""
-    print("[DEBUG] 开始登录 MCP Registry...")
-
-    oidc_token = _fetch_github_oidc_token()
-    if oidc_token:
-        auth_url = f"{REGISTRY_BASE_URL}/auth/github-oidc"
-        payload = {"oidc_token": oidc_token}
-        print("[DEBUG] 使用 GitHub OIDC 认证...")
-    else:
-        token_env = GITHUB_TOKEN or os.getenv("GITHUB_TOKEN", "")
-        if not token_env:
-            print("[ERROR] 未配置 GitHub OIDC 且 GITHUB_TOKEN 环境变量为空！")
-            return None
-        auth_url = f"{REGISTRY_BASE_URL}/auth/github-at"
-        payload = {"github_token": token_env}
-        print("[DEBUG] 使用 GitHub Token 认证...")
-
+def _exchange_auth_token(auth_url: str, payload: dict):
+    """向 MCP Registry 认证接口换取 registry_token（不输出敏感响应体）。"""
     try:
         response = requests.post(
             auth_url,
             json=payload,
             timeout=30,
         )
-
         print(f"[DEBUG] 登录 API 响应: status={response.status_code}")
-
         if response.status_code == 200:
             data = response.json()
             token = data.get("registry_token") or data.get("access_token")
@@ -91,10 +76,36 @@ def login_registry():
             return None
         print(f"[ERROR] 登录 API 返回非 200: {response.status_code}")
         return None
-
     except Exception as e:
         print(f"[ERROR] 登录请求异常: {type(e).__name__}")
         return None
+
+
+def login_registry():
+    """登录 MCP Registry（GitHub Actions 优先使用 OIDC，本地回退到 GITHUB_TOKEN）。"""
+    print("[DEBUG] 开始登录 MCP Registry...")
+
+    if os.getenv("ACTIONS_ID_TOKEN_REQUEST_URL") and os.getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN"):
+        auth_url = f"{REGISTRY_BASE_URL}/auth/github-oidc"
+        for audience in OIDC_AUDIENCES:
+            oidc_token = _fetch_github_oidc_token(audience=audience)
+            if not oidc_token:
+                continue
+            print(f"[DEBUG] 使用 GitHub OIDC 认证 (audience={audience})...")
+            token = _exchange_auth_token(auth_url, {"oidc_token": oidc_token})
+            if token:
+                return token
+        return None
+
+    token_env = GITHUB_TOKEN or os.getenv("GITHUB_TOKEN", "")
+    if not token_env:
+        print("[ERROR] 未配置 GitHub OIDC 且 GITHUB_TOKEN 环境变量为空！")
+        return None
+    print("[DEBUG] 使用 GitHub Token 认证...")
+    return _exchange_auth_token(
+        f"{REGISTRY_BASE_URL}/auth/github-at",
+        {"github_token": token_env},
+    )
 
 def build_publish_data(version):
     """

@@ -55,7 +55,7 @@ def test_oidc_login_exchanges_token_without_logging_secrets(capsys, monkeypatch)
     ):
         token = registry.login_registry()
     assert token == "sensitive-registry-jwt"
-    assert get_mock.call_args.args[0].endswith("&audience=mcp-registry")
+    assert get_mock.call_args.args[0].endswith("&audience=https://registry.modelcontextprotocol.io")
     assert post_mock.call_args.args[0].endswith("/auth/github-oidc")
     assert post_mock.call_args.kwargs["json"] == {"oidc_token": "sensitive-oidc-jwt"}
     output = capsys.readouterr().out
