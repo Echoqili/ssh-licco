@@ -49,6 +49,7 @@ jobs:
       - name: Check out release tooling
         uses: actions/checkout@v7.0.1
         with:
+          ref: develop
           path: release-control
           fetch-depth: 0
           persist-credentials: false
@@ -164,6 +165,7 @@ jobs:
       - name: Check out current registry tooling
         uses: actions/checkout@v7.0.1
         with:
+          ref: develop
           path: release-control
           persist-credentials: false
       - uses: actions/setup-python@v7.1.0

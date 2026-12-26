@@ -23,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: develop
           path: release-control
           persist-credentials: false
       - uses: actions/checkout@v7.0.1
