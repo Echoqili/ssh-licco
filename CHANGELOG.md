@@ -4,6 +4,25 @@
 
 ---
 
+## [2.8.1] - 2026-12-26
+
+### 安全与依赖漏洞修复
+
+- 升级核心依赖最低安全版本，消除全部已知依赖 CVE：
+  - `mcp>=2.2.0`（修复 CVE-2025-53365、CVE-2026-59950、CVE-2026-59951、CVE-2026-116685 等已知高/中危漏洞）
+  - `pydantic>=2.10.0`（修复 CVE-2024-3772 ReDoS）
+  - `paramiko>=3.4.0`（修复 CVE-2023-48795 Terrapin）
+  - `pydantic-settings>=2.6.0`、`requests>=2.32.4`（开发依赖）
+- 默认启用 `SSH_FORBID_RM_COMMANDS=true`，全局拦截 `rm`/`rmdir`/`unlink`、`find -delete` 及 `sudo`/`xargs`/`bash -c` 包装调用；新增 `validate_deletion_targets` 与文件传输层共用敏感路径黑名单。
+- SFTP `delete` 支持 `remote_paths` 批量删除与 `recursive=true` 迭代式目录递归删除（不跟随符号链接）。
+
+### 发布与工程化
+
+- 将仓库默认分支与发包工作流（`pypi.yml`、`auto-release.yml`）统一切换至 `develop` 分支。
+- `publish_mcp_registry.py` 与 `pypi.yml` 升级为 **GitHub OIDC** 无密钥自动认证，推送 `v*` 标签后自动同步 PyPI、GitHub Release 与 Official MCP Registry。
+
+---
+
 ## [2.8.0] - 2026-10-25
 
 ### 安全加固

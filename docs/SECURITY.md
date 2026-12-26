@@ -38,6 +38,8 @@
   该策略与安全级别、`confirm_dangerous`、`confirmation_layer` 无关。确需放开时，
   显式设置 `SSH_FORBID_RM_COMMANDS=false` 并重启服务。SFTP `delete` 不受此开关影响，
   仍按敏感路径黑名单校验。完整环境变量表见 README「完整环境变量速查」。
+- 核心依赖已锁定至已修复已知 CVE 的最低安全版本：`mcp>=2.2.0`、`pydantic>=2.10.0`、
+  `paramiko>=3.4.0`、`asyncssh>=2.17.0`、`pydantic-settings>=2.6.0`（开发依赖 `requests>=2.32.4`）。
 
 ## 示例
 
