@@ -40,3 +40,25 @@ def test_missing_version_never_publishes_a_fallback():
     ):
         assert registry.publish_to_registry("unused") is False
     post.assert_not_called()
+
+
+def test_oidc_login_exchanges_token_without_logging_secrets(capsys, monkeypatch):
+    monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://token.example/oidc?foo=1")
+    monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "sensitive-actions-req-token")
+    oidc_resp = MagicMock(status_code=200)
+    oidc_resp.json.return_value = {"value": "sensitive-oidc-jwt"}
+    auth_resp = MagicMock(status_code=200)
+    auth_resp.json.return_value = {"registry_token": "sensitive-registry-jwt"}
+    with (
+        patch.object(registry.requests, "get", return_value=oidc_resp) as get_mock,
+        patch.object(registry.requests, "post", return_value=auth_resp) as post_mock,
+    ):
+        token = registry.login_registry()
+    assert token == "sensitive-registry-jwt"
+    assert get_mock.call_args.args[0].endswith("&audience=mcp-registry")
+    assert post_mock.call_args.args[0].endswith("/auth/github-oidc")
+    assert post_mock.call_args.kwargs["json"] == {"oidc_token": "sensitive-oidc-jwt"}
+    output = capsys.readouterr().out
+    assert "sensitive-actions-req-token" not in output
+    assert "sensitive-oidc-jwt" not in output
+    assert "sensitive-registry-jwt" not in output

@@ -30,38 +30,68 @@ def get_version():
                 return version
     return None
 
-def login_registry():
-    """登录 MCP Registry"""
-    print("[DEBUG] 开始登录 MCP Registry...")
-    
-    if not GITHUB_TOKEN:
-        print("[ERROR] GITHUB_TOKEN 环境变量为空！")
+def _fetch_github_oidc_token():
+    """在 GitHub Actions 环境中获取受众为 mcp-registry 的 OIDC Token。"""
+    req_url = os.getenv("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+    req_token = os.getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+    if not req_url or not req_token:
         return None
-    
-    
+    sep = "&" if "?" in req_url else "?"
+    url = f"{req_url}{sep}audience=mcp-registry"
+    try:
+        response = requests.get(
+            url,
+            headers={"Authorization": f"Bearer {req_token}"},
+            timeout=30,
+        )
+        if response.status_code == 200:
+            return response.json().get("value")
+        print(f"[ERROR] 获取 GitHub OIDC Token 失败: HTTP {response.status_code}")
+        return None
+    except Exception as e:
+        print(f"[ERROR] 获取 GitHub OIDC Token 异常: {type(e).__name__}")
+        return None
+
+
+def login_registry():
+    """登录 MCP Registry（GitHub Actions 优先使用 OIDC，本地回退到 GITHUB_TOKEN）。"""
+    print("[DEBUG] 开始登录 MCP Registry...")
+
+    oidc_token = _fetch_github_oidc_token()
+    if oidc_token:
+        auth_url = f"{REGISTRY_BASE_URL}/auth/github-oidc"
+        payload = {"oidc_token": oidc_token}
+        print("[DEBUG] 使用 GitHub OIDC 认证...")
+    else:
+        token_env = GITHUB_TOKEN or os.getenv("GITHUB_TOKEN", "")
+        if not token_env:
+            print("[ERROR] 未配置 GitHub OIDC 且 GITHUB_TOKEN 环境变量为空！")
+            return None
+        auth_url = f"{REGISTRY_BASE_URL}/auth/github-at"
+        payload = {"github_token": token_env}
+        print("[DEBUG] 使用 GitHub Token 认证...")
+
     try:
         response = requests.post(
-            f"{REGISTRY_BASE_URL}/auth/github-at",
-            json={"github_token": GITHUB_TOKEN},
-            timeout=30
+            auth_url,
+            json=payload,
+            timeout=30,
         )
-        
+
         print(f"[DEBUG] 登录 API 响应: status={response.status_code}")
-        
+
         if response.status_code == 200:
             data = response.json()
-            token = data.get('registry_token') or data.get('access_token')
+            token = data.get("registry_token") or data.get("access_token")
             print(f"[DEBUG] 解析到 registry_token: {'有值' if token else 'None'}")
             if token:
                 print("[OK] 登录成功！")
                 return token
-            else:
-                print("[ERROR] 登录响应没有有效 token，停止发布")
-                return None
-        else:
-            print(f"[ERROR] 登录 API 返回非 200: {response.status_code}")
+            print("[ERROR] 登录响应没有有效 token，停止发布")
             return None
-            
+        print(f"[ERROR] 登录 API 返回非 200: {response.status_code}")
+        return None
+
     except Exception as e:
         print(f"[ERROR] 登录请求异常: {type(e).__name__}")
         return None
