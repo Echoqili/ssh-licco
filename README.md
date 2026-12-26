@@ -108,7 +108,8 @@ pip install -e .
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp"
+      "command": "python",
+      "args": ["-m", "ssh_mcp"]
     }
   }
 }
@@ -122,7 +123,8 @@ pip install -e .
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp",
+      "command": "python",
+      "args": ["-m", "ssh_mcp"],
       "env": {
         "SSH_HOST": "192.168.1.100",
         "SSH_USER": "root",
@@ -180,7 +182,8 @@ export SSH_EXTRA_ALLOWED_COMMANDS="git,pip,npm"
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp",
+      "command": "python",
+      "args": ["-m", "ssh_mcp"],
       "env": {
         "SSH_SECURITY_LEVEL": "balanced",
         "SSH_EXTRA_ALLOWED_COMMANDS": "git,pip,npm",
@@ -319,7 +322,8 @@ AI：调用 ssh_file_transfer(direction="delete", remote_paths=[...], recursive=
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp",
+      "command": "python",
+      "args": ["-m", "ssh_mcp"],
       "env": {
         "SSH_SECURITY_LEVEL": "balanced",
         "SSH_EXTRA_ALLOWED_COMMANDS": "git,npm,docker,composer,pm2",
@@ -339,7 +343,8 @@ AI：调用 ssh_file_transfer(direction="delete", remote_paths=[...], recursive=
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp",
+      "command": "python",
+      "args": ["-m", "ssh_mcp"],
       "env": {
         "SSH_SECURITY_LEVEL": "balanced",
         "SSH_EXTRA_ALLOWED_COMMANDS": "pip,poetry,python3,pytest,black",
@@ -358,7 +363,8 @@ AI：调用 ssh_file_transfer(direction="delete", remote_paths=[...], recursive=
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp",
+      "command": "python",
+      "args": ["-m", "ssh_mcp"],
       "env": {
         "SSH_SECURITY_LEVEL": "balanced",
         "SSH_EXTRA_ALLOWED_COMMANDS": "psql,mysql,mongosh,pg_isready",
@@ -377,7 +383,8 @@ AI：调用 ssh_file_transfer(direction="delete", remote_paths=[...], recursive=
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp",
+      "command": "python",
+      "args": ["-m", "ssh_mcp"],
       "env": {
         "SSH_SECURITY_LEVEL": "relaxed",
         "SSH_EXTRA_ALLOWED_COMMANDS": "sudo,apt,yum,systemctl,journalctl,docker,kubectl",
@@ -396,7 +403,8 @@ AI：调用 ssh_file_transfer(direction="delete", remote_paths=[...], recursive=
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp",
+      "command": "python",
+      "args": ["-m", "ssh_mcp"],
       "env": {
         "SSH_SECURITY_LEVEL": "strict",
         "SSH_HOST": "192.168.1.100",

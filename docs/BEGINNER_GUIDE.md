@@ -1,198 +1,116 @@
-# 🐣 SSH LICCO 新手指南
+# 🐣 新手指南：5 分钟用上 SSH-LICCO
 
-> 本指南面向**零基础**使用者：不懂 SSH、看不懂 JSON、第一次用 MCP 也没关系。
-> 你只需要会「复制粘贴」和「打字提问」，就能让它连上服务器帮你干活。
-> 全部步骤都标注了需要做的动作（🖱️ 点击 / ⌨️ 输入 / 📋 复制），照着做即可。
+这篇指南专为第一次使用 MCP 或不太熟悉命令行的朋友准备，按步骤操作即可让 AI 安全地帮你管理服务器。
 
 ---
 
-## 目录
+## 一、开始前准备
 
-1. [这是什么工具？](#1-这是什么工具)
-2. [需要准备什么](#2-需要准备什么)
-3. [第一步：安装](#3-第一步安装)
-4. [第二步：告诉工具你的服务器（只需一次）](#4-第二步告诉工具你的服务器只需一次)
-5. [第三步：在编辑器里启用](#5-第三步在编辑器里启用)
-6. [开始提问](#6-开始提问)
-7. [常用例子](#7-常用例子)
-8. [卡住了？看这里](#8-卡住了看这里)
+1. **Python 3.10+**
+   - 在终端输入 `python --version`（macOS/Linux 可能是 `python3 --version`）确认版本号 ≥ 3.10。
+2. **一台能通过 SSH 登录的服务器**
+   - 准备好服务器 IP/域名、端口（默认 `22`）、用户名，以及密码或 SSH 私钥路径。
+3. **支持 MCP 的 AI 客户端**
+   - 例如 Cursor、Trae、Claude Desktop、Windsurf 或 VS Code MCP 插件。
 
 ---
 
-## 1. 这是什么工具？
+## 二、安装 SSH-LICCO
 
-一句话：**它是你的「远程操作管家」。**
-
-你把服务器地址和密码告诉它，然后像聊天一样对它说话，它就去服务器上帮你执行命令、看 Docker、传文件、查日志，再把结果讲给你听。
-
-你不用记任何 Linux 命令，也不用登进服务器敲字 —— 只要**用大白话描述你想干嘛**就行。
-
----
-
-## 2. 需要准备什么
-
-| 你需要有 | 说明 |
-|---------|------|
-| 一台 Windows / macOS / Linux 电脑 | 后面步骤在 Windows 上演示，其他系统大同小异 |
-| Python 3.10 或更新版本 | 见 [第一步](#3-第一步安装) 检测方法 |
-| 一个能连的服务器 | IP、账号、密码（例如 `192.168.58.130`、`licco`、`licco123`） |
-| Trae / Cursor / Claude Desktop 等支持 MCP 的编辑器 | 装好即可，后面的截图示例用 Trae |
-
-> 💡 你的服务器可能是一台虚拟机、云主机或局域网机器，只要它开启了 SSH 服务（一般是 22 端口）就可以。
-
----
-
-## 3. 第一步：安装
-
-打开「命令行 / 终端 / PowerShell」窗口，输入下面命令，回车：
+在终端运行：
 
 ```bash
-npm install -g ssh-licco
+pip install ssh-licco
 ```
 
-> ⌨️ 第一次使用时不要手动改任何配置，直接跑，它会自动帮你：
-> 找到 Python → 建立独立环境（`~/.ssh-licco-venv`）→ 装好所有依赖 → 准备就绪。
-
-**检测一下是否装好**，输入：
-
-```bash
-ssh-licco
-```
-
-如果**没有报错**、命令能正常启动（有时会等它自己初始化），就说明安装成功了。
-
-> 📌 常见坑：如果报错 `did not find executable at D:\software\anaconda\python.exe`，
-> 说明这个独立环境和真实的 Python 对不上了，**最简单的方法是删掉重建**（见 [第 8 节](#8-卡住了看这里) 第 2 条）。
+安装完成后，你会同时获得两种启动方式：
+- `python -m ssh_mcp`（推荐，跨平台最稳定）
+- `ssh-licco`（如果 Python 的 `Scripts` / `bin` 目录已加入 `PATH`）
 
 ---
 
-## 4. 第二步：告诉工具你的服务器（只需一次）
+## 三、在 AI 客户端里配置 MCP
 
-这是一个「备忘录」，把你服务器的信息写进去，以后就不用每次都念密码了。
-
-找到文件：**项目目录下的 `config/hosts.json`**。
-
-用记事本打开，把里面填成你自己的服务器（**照葫芦画瓢，一个 `{...}` 就是一台服务器**）：
+打开你的 AI 客户端的 MCP 配置文件，加入下面这段配置（注意 `command` 和 `args` 需要分开写）：
 
 ```json
 {
-  "ssh_hosts": [
-    {
-      "name": "我的服务器",
-      "host": "192.168.58.130",
-      "port": 22,
-      "username": "licco",
-      "password": "licco123"
+  "mcpServers": {
+    "ssh": {
+      "command": "python",
+      "args": ["-m", "ssh_mcp"],
+      "env": {
+        "SSH_HOST": "你的服务器IP",
+        "SSH_USER": "你的用户名",
+        "SSH_PASSWORD": "你的密码",
+        "SSH_PORT": "22",
+        "SSH_SECURITY_LEVEL": "balanced",
+        "SSH_BASE_DIR": "/home",
+        "SSH_LOCAL_BASE_DIR": "/你的本地项目目录"
+      }
     }
-  ]
+  }
 }
 ```
 
-各字段含义：
-
-| 字段 | 填什么 |
-|------|--------|
-| `name` | 给这台服务器起的**名字**（随便取，方便你记住，后面提问时叫它） |
-| `host` | 服务器 **IP 或域名** |
-| `port` | 端口，一般就是 `22` |
-| `username` | 登录**用户名** |
-| `password` | 登录**密码** |
-
-保存文件即可，不用干别的。
+> **提示**：
+> - 如果用私钥登录，把 `"SSH_PASSWORD"` 换成 `"SSH_KEY_PATH": "/你的/.ssh/id_ed25519"`。
+> - Windows 路径在 JSON 里需要写双反斜杠，例如 `"C:\\Users\\你的用户名\\Projects"`。
+> - 如果只连特定目录（如 `/var/www` 或 `/opt/app`），把 `SSH_BASE_DIR` 改成对应目录即可；`SSH_LOCAL_BASE_DIR` 用于限定本地上传/下载的根目录（默认是启动进程时的当前目录）。
+> - 配置保存后，**重启或重载 MCP 服务**生效。
 
 ---
 
-## 5. 第三步：在编辑器里启用
+## 四、第一次连接与主机密钥校验
 
-这是**开机步骤**，以后每次用之前做一次就行。
+为了防止中间人攻击，SSH-LICCO 默认开启严格主机密钥校验（`SSH_STRICT_HOST_KEY_CHECKING=true`，`accept_new_host_key=false`）。首次连接新服务器时，如果 `~/.ssh/known_hosts` 里还没有它的指纹，连接会被拒绝并给出提示。
 
-1. 🖱️ 打开 Trae，点左下角设置，搜索 **MCP**
-2. 🖱️ 点「**添加新的 MCP 服务器**」
-3. ⌨️ 名称随便填，例如 `ssh`
-4. ⌨️ 命令一栏粘贴（Windows）：
+两种推荐处理方式：
 
+1. **提前写入 `known_hosts`（最推荐）**：
+   ```bash
+   ssh-keyscan -p 22 你的服务器IP >> ~/.ssh/known_hosts
    ```
-   C:\Users\你的用户名\.ssh-licco-venv\Scripts\python.exe
-   ```
-
-   ⌨️ 参数（args）一栏粘贴：
-
-   ```
-   -m ssh_mcp
-   ```
-
-   > 把「你的用户名」换成你电脑的用户名。如果你在 macOS / Linux：
-   > 命令填 `/home/你的用户名/.ssh-licco-venv/bin/python`，参数同样填 `-m ssh_mcp`。
-
-5. 🖱️ 保存，回到对话窗口
-
-如果一切正常，对话窗口里会出现一大串可用的功能（比如「连接服务器」「执行命令」「Docker 管理」等），就说明它已经接通了。
+   或者先用系统自带的 `ssh user@你的服务器IP` 登录一次并输入 `yes`。
+2. **在对话里显式信任首次连接**：
+   直接告诉 AI：「连接我的服务器，首次连接请开启 `accept_new_host_key=true` 保存主机密钥」。
 
 ---
 
-## 6. 开始提问
+## 五、常用对话示例
 
-用大白话说话就行。工具理解「帮我」「查看」「上传」这类词，并自动决定用哪个工具。
+配置好之后，可以直接用自然语言让 AI 干活：
 
-**最小示例** —— 连接并查看服务器上的 Docker 镜像：
-
-> 🖱️ 在对话框里输入：
->
-> ```
-> 连接我的服务器，然后看看上面有哪些 Docker 镜像
-> ```
-
-它就会自动：连上 `我的服务器` → 帮你跑 `docker images` → 把镜像列表整理给你看。
-
-> 如果文档里有不止一台服务器而你不想说名字，就说清楚要连哪台，例如：
-> 「连接**我的服务器**（192.168.58.130）」。
-
-第一次连接时如果提示「是否保存主机密钥」，选**确定 / 接受**即可。
+- **查状态**：「帮我连上服务器，看看内存、磁盘和 Docker 容器状态。」
+- **查日志**：「查看 `/home/app/logs/app.log` 最后 100 行报错。」
+- **传文件**：「把本地的 `dist/app.tar.gz` 上传到服务器的 `/home/deploy/`。」
+- **安全删文件**：「用 SFTP 删掉服务器上的 `/home/deploy/old-cache` 目录。」（见下方安全说明）
 
 ---
 
-## 7. 常用例子
+## 六、内置安全护栏（不用担心 AI 乱删库）
 
-照着这些说法提问，改掉括号里的内容就能用：
+默认配置（`balanced` + `SSH_FORBID_RM_COMMANDS=true`）自带以下保护：
 
-**① 执行任意命令（想知道什么都行）**
-> 在服务器上运行 `free -h`，告诉我内存使用情况
+1. **灾难性命令无条件硬拦截**：`rm -rf /...`、`mkfs.*`、写裸盘 `dd`、fork bomb、`chmod -R 777 /` 等在任何安全级别下都会被直接拒绝。
+2. **shell `rm` 默认禁用，改用 SFTP 受控删除**：
+   - 直接在命令行执行 `rm` / `rmdir` / `unlink`（包括 `sudo rm`、`xargs rm`、`bash -c "rm ..."`）会被拦截。
+   - **安全替代**：直接让 AI 使用 `ssh_file_transfer(direction="delete", ...)` 删除远程文件或目录，支持 `remote_paths` 批量删除与 `recursive=true` 递归删除，且会自动拦截 `/etc`、`/root`、`C:\Windows` 等系统敏感路径与路径遍历。
+   - 如确需放开 shell `rm`，在 MCP 的 `env` 中设置 `"SSH_FORBID_RM_COMMANDS": "false"` 并重启。
+3. **远程与本地目录隔离**：
+   - 远程路径受 `SSH_BASE_DIR`（默认 `/home`）和系统敏感目录黑名单限制。
+   - 本地上传/下载受 `SSH_LOCAL_BASE_DIR`（默认当前工作目录）限制，且禁止传输 `.ssh`、`.aws`、`.gnupg` 凭证目录。
 
-**② 看 Docker 容器**
-> 列出服务器上所有正在运行的容器
-
-**③ 传文件**
-> 把本地这个 `index.html` 上传到服务器的 `/var/www/html` 目录
-
-**④ 看某服务状态**
-> 检查一下 MySQL 是否正常运行，起没起来
-
-**⑤ 看日志**
-> 查看容器 `nginx` 最近 50 行日志
-
-**⑥ 用完断开**
-> 断开所有 SSH 连接
-
-> ⚠️ 删除类操作（`rm`/`rmdir`）默认被全局禁止，直接要求“删掉某个文件”会被拒绝。这是安全默认值，不是故障；确需删除请手动登录服务器操作。
+更多安全策略细节见 [安全边界与加固配置](SECURITY.md)。
 
 ---
 
-## 8. 卡住了？看这里
+## 七、常见问题排查
 
-| 现象 | 原因 | 怎么做 |
-|------|------|--------|
-| 输入 `ssh-licco` 提示命令不存在 | 没装好 / PATH 问题 | 重新执行第 3 步的安装命令 |
-| 报错 `did not find executable at ...\python.exe` | 独立环境里的 Python 指向了不存在的路径（比如 Anaconda 搬家了） | **重建环境**：删除 `C:\Users\你的用户名\.ssh-licco-venv` 整个文件夹，再重新跑第 3 步的安装命令 |
-| 装依赖时报 `Could not find a version that satisfies ... setuptools` | 国内镜像源没有这个包 | 换官方源安装：`C:\Users\你的用户名\.ssh-licco-venv\Scripts\python.exe -m pip install -e 项目路径 -i https://pypi.org/simple`（官方源会慢一些，耐心等） |
-| 编辑器里看不到任何工具 | MCP 没配置好 / 配置改了没重启 | 检查第 5 步命令是否正确，重启 Trae |
-| 连不上服务器 | IP/账号/密码写错 或 服务器没开 SSH | 检查第 4 步 hosts.json 里的内容，用 SSH 客户端手动登录确认能连再回来 |
-| 命令被拦截了 | 安全策略拦住了危险命令 | 不是写错，是为了保护你。换一种安全的说法重新提问 |
-| 让它删除文件/目录被拒绝 | 默认禁止 `rm`、`rmdir`、`unlink` 等删除命令 | 这是有意的安全默认值，任何确认参数都无法绕过；确需删除请手动登录服务器操作 |
-
----
-
-## 下一步想深入？
-
-- [API 参考文档](API_REFERENCE.md) —— 每个工具的参数细节
-- [运维操作指南](skills/ssh-mcp-ops/SKILL.md) —— 更专业的运维示例
-- [安装与配置详解](skills/ssh-mcp-setup/SKILL.md) —— 端口、密钥、高级安全配置
+| 现象 / 报错关键词 | 原因 | 解决方法 |
+|---|---|---|
+| `Connection failed ... known_hosts` / `host key` | 首次连接新服务器，`known_hosts` 中无记录 | 运行 `ssh-keyscan -p 22 <host> >> ~/.ssh/known_hosts`，或在首次调用 `ssh_connect` 时传 `accept_new_host_key=true` |
+| `Local path is outside SSH_LOCAL_BASE_DIR` | 本地上传/下载路径不在允许的本地根目录内 | 在 MCP `env` 中设置 `"SSH_LOCAL_BASE_DIR"` 为你的本地工作目录并重启 |
+| `路径遍历攻击被阻止` / `允许的基础路径：/home` | 远程操作路径超出了 `SSH_BASE_DIR` | 在 MCP `env` 中把 `"SSH_BASE_DIR"` 改成目标业务目录（如 `"/opt"`），或在可信测试环境设为 `SSH_SECURITY_LEVEL=relaxed` |
+| `删除命令已被全局禁用（category=rm_forbidden）` | 默认禁用 shell `rm/rmdir/unlink` | 改用 `ssh_file_transfer(direction="delete", ...)`；如确需 shell `rm`，设置 `SSH_FORBID_RM_COMMANDS=false` |
+| `python` 未找到或启动失败 | MCP 客户端找不到 `python` 命令 | 把 `"command"` 改成 Python 的绝对路径（如 `C:\\Python312\\python.exe` 或 `/usr/bin/python3`），或先确认 `pip install ssh-licco` 装在同一个 Python 环境中 |
