@@ -25,7 +25,7 @@
 - **[💡 使用示例](#-使用示例)** - 实际应用场景
 
 ### 高级主题
-- **[📖 完整配置指南](MCP_CONFIG_GUIDE.md)** - 所有配置选项详解
+- **[📖 完整环境变量速查](#-完整环境变量速查)** - 所有配置选项与默认值
 - **[🔧 故障排除](docs/API_REFERENCE.md)** - 常见问题解决
 - **[📊 API 参考](docs/API_REFERENCE.md)** - 详细 API 文档
 
@@ -58,6 +58,7 @@
 - 🔍 **进程管理** - 启动/停止/查询远程进程、SSH 端口转发（tunnel）
 - 🔍 **看门狗** - 任务监控、心跳检测、全局异常处理
 - 🛡️ **文件传输路径安全校验** - `ssh_file_transfer` delete 自动识别 Windows / Unix 路径风格并拦截敏感路径与路径遍历
+- 🗂️ **SFTP 批量/递归删除** - `delete` 支持 `remote_paths` 批量路径与 `recursive` 目录递归删除，单次 MCP 请求完成，不占用额外频率配额
 
 ---
 
@@ -107,7 +108,7 @@ pip install -e .
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp.server"
+      "command": "python -m ssh_mcp"
     }
   }
 }
@@ -121,7 +122,7 @@ pip install -e .
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp.server",
+      "command": "python -m ssh_mcp",
       "env": {
         "SSH_HOST": "192.168.1.100",
         "SSH_USER": "root",
@@ -130,25 +131,14 @@ pip install -e .
         "SSH_TIMEOUT": "60",
         "SSH_KEEPALIVE_INTERVAL": "30",
         "SSH_SESSION_TIMEOUT": "7200",
-        "SSH_CLIENT_TYPE": "common"
+        "SSH_CLIENT_TYPE": "paramiko"
       }
     }
   }
 }
 ```
 
-**环境变量说明：**
-- `SSH_HOST`: SSH 服务器地址
-- `SSH_USER`: 用户名
-- `SSH_PASSWORD`: 密码
-- `SSH_PORT`: 端口（默认 22）
-- `SSH_TIMEOUT`: 连接超时（秒）
-- `SSH_KEEPALIVE_INTERVAL`: 保活间隔（秒）
-- `SSH_SESSION_TIMEOUT`: 会话超时（秒）
-- `SSH_CLIENT_TYPE`: SSH 客户端类型（可选，默认 `common`）
-  - `common` - paramiko（稳定可靠，推荐）⭐
-  - `performance` - asyncssh（高性能，适合高并发）🚀
-  - `development` - fabric（简化 API，适合快速开发）👨‍💻
+全部环境变量的默认值与说明见下方 **[完整环境变量速查](#-完整环境变量速查)**（本仓库唯一配置源）。
 
 ---
 
@@ -190,7 +180,7 @@ export SSH_EXTRA_ALLOWED_COMMANDS="git,pip,npm"
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp.server",
+      "command": "python -m ssh_mcp",
       "env": {
         "SSH_SECURITY_LEVEL": "balanced",
         "SSH_EXTRA_ALLOWED_COMMANDS": "git,pip,npm",
@@ -203,8 +193,8 @@ export SSH_EXTRA_ALLOWED_COMMANDS="git,pip,npm"
 
 ### 📖 详细文档
 
-- **[MCP_CONFIG_GUIDE.md](MCP_CONFIG_GUIDE.md)** - 完整配置指南，包含 5 种使用场景示例
-- **[SECURITY_CONFIG_GUIDE.md](SECURITY_CONFIG_GUIDE.md)** - 安全配置详解
+- **[配置示例](#-完整配置示例)** - 5 种典型使用场景
+- **[docs/SECURITY.md](docs/SECURITY.md)** - 安全配置详解
 
 ### 🛡️ 硬拦截灾难性命令（v2.2.0 新增）
 
@@ -236,7 +226,7 @@ mv /path/to/junk /tmp/.trash_$(date +%s)/
 | `ssh_connect` | 连接管理 | 自动读取环境变量/配置，支持密码+密钥认证，可保存配置，登录后自动执行命令 |
 | `ssh_execute` | 命令执行 | 自动连接、智能后台检测、长任务等待、超时控制，支持 nohup/screen/tmux 三种后台模式；v2.2.0 起对灾难性命令（rm -rf 绝对路径、mkfs、raw-disk dd、fork-bomb 等）做**无条件硬拦截** |
 | `ssh_disconnect` | 会话管理 | 断开指定会话 OR 列出所有活跃会话 |
-| `ssh_file_transfer` | 文件传输 | 上传/下载/列表/写入/追加/删除/创建目录/查看元信息（8 种操作）；v2.1.3+ delete 操作新增 Windows/Unix 敏感路径拦截与路径遍历防护 |
+| `ssh_file_transfer` | 文件传输 | 上传/下载/列表/写入/追加/删除/创建目录/查看元信息（8 种操作）；delete 支持 `remote_paths` 批量与 `recursive` 递归删除（单次请求完成）；v2.1.3+ 具备 Windows/Unix 敏感路径拦截与路径遍历防护 |
 | `ssh_host` | 主机管理 | `action=list/add/remove` 增删查主机配置 |
 | `ssh_docker` | Docker 管理 | `action=ps/images/build/logs` 全生命周期管理 |
 | `ssh_generate_key` | 密钥生成 | RSA / Ed25519 密钥对 |
@@ -300,6 +290,20 @@ localhost:5432 - accepting connections
 ✅ PostgreSQL 运行正常
 ```
 
+### 示例 5：批量/递归删除远程文件
+
+```
+用户：把 /home/user/cache 和 /home/user/old.log 都删掉
+AI：调用 ssh_file_transfer(direction="delete", remote_paths=[...], recursive=true)
+
+[删除完成]
+✅ Deleted 2 path(s), 14501 entries removed
+  - /home/user/cache (14500 entries)
+  - /home/user/old.log (1 entries)
+```
+
+批量与递归删除在单次 MCP 请求内完成，不会因逐文件调用触发频率限制；敏感路径仍会被拦截。
+
 ### 📖 更多示例
 
 - **[docs/skills/ssh-mcp-ops/SKILL.md](docs/skills/ssh-mcp-ops/SKILL.md)** - 运维操作示例
@@ -315,7 +319,7 @@ localhost:5432 - accepting connections
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp.server",
+      "command": "python -m ssh_mcp",
       "env": {
         "SSH_SECURITY_LEVEL": "balanced",
         "SSH_EXTRA_ALLOWED_COMMANDS": "git,npm,docker,composer,pm2",
@@ -335,7 +339,7 @@ localhost:5432 - accepting connections
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp.server",
+      "command": "python -m ssh_mcp",
       "env": {
         "SSH_SECURITY_LEVEL": "balanced",
         "SSH_EXTRA_ALLOWED_COMMANDS": "pip,poetry,python3,pytest,black",
@@ -354,7 +358,7 @@ localhost:5432 - accepting connections
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp.server",
+      "command": "python -m ssh_mcp",
       "env": {
         "SSH_SECURITY_LEVEL": "balanced",
         "SSH_EXTRA_ALLOWED_COMMANDS": "psql,mysql,mongosh,pg_isready",
@@ -373,7 +377,7 @@ localhost:5432 - accepting connections
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp.server",
+      "command": "python -m ssh_mcp",
       "env": {
         "SSH_SECURITY_LEVEL": "relaxed",
         "SSH_EXTRA_ALLOWED_COMMANDS": "sudo,apt,yum,systemctl,journalctl,docker,kubectl",
@@ -392,7 +396,7 @@ localhost:5432 - accepting connections
 {
   "mcpServers": {
     "ssh": {
-      "command": "python -m ssh_mcp.server",
+      "command": "python -m ssh_mcp",
       "env": {
         "SSH_SECURITY_LEVEL": "strict",
         "SSH_HOST": "192.168.1.100",
@@ -407,13 +411,15 @@ localhost:5432 - accepting connections
 
 ### 📖 更多配置
 
-- **[MCP_CONFIG_GUIDE.md](MCP_CONFIG_GUIDE.md)** - 包含所有配置选项的详细说明
+- 全部环境变量、默认值与优先级见上方 **[完整环境变量速查](#-完整环境变量速查)**
+- 安全边界与删除策略见 **[docs/SECURITY.md](docs/SECURITY.md)**
 
-### 🌐 完整环境变量速查（v2.3.0）
+### 🌐 完整环境变量速查
 
-> 下表所有变量均被代码读取。**注意**：
+> 下表是仓库内唯一的环境变量说明。**注意**：
 > - `SSH_RATE_LIMIT` 是 **bool** 总开关（true/false），`SSH_RATE_LIMIT_MAX` 才是次数上限，两者分开配置
 > - 主机密钥检查（strict_host_key_checking）**不通过 env 配置**，请用 `ssh_connect` 工具参数或 `hosts.json`
+> - `SSH_FORBID_RM_COMMANDS=true`（默认）会让命令删除直接硬拦截，删除备份确认与路径校验仅在关闭该开关后生效；SFTP `delete` 不受该开关影响
 
 | 分类 | 变量 | 默认 | 说明 |
 |------|------|------|------|
@@ -421,17 +427,17 @@ localhost:5432 - accepting connections
 |  | `SSH_BASE_DIR` | `/home` | Unix 远程 SFTP 路径校验基目录 |
 |  | `SSH_LOCAL_BASE_DIR` | 当前工作目录 | 本地文件上传源与下载目标的允许目录 |
 |  | `SSH_EXTRA_ALLOWED_COMMANDS` | (空) | 额外允许的命令（逗号分隔） |
-|  | `SSH_ALLOWED_COMMANDS_FILE` | (空) | 命令白名单 JSON 文件路径 |
 |  | `SSH_AUDIT_LOG_PATH` | (空) | 审计日志文件路径 |
+| **删除策略** | `SSH_FORBID_RM_COMMANDS` | `true` | 全局禁止 `rm`/`rmdir`/`unlink`/`find -delete`（含 sudo、xargs、bash -c 包装），与安全级别和确认参数无关 |
 | **限流** | `SSH_RATE_LIMIT` | `true` | 限流总开关（bool） |
 |  | `SSH_RATE_LIMIT_MAX` | `30` | 限流次数上限 |
 |  | `SSH_RATE_LIMIT_WINDOW` | `60` | 限流窗口（秒） |
-| **硬拦截** | *(无 env)* | — | 灾难性命令硬拦截，零配置零绕过 |
+| **硬拦截** | *(无 env)* | — | `rm -rf` 绝对路径、`mkfs`、`dd` 覆盘、fork bomb 等零配置零绕过 |
 | **连接默认** | `SSH_HOST` / `SSH_PORT` / `SSH_USER` / `SSH_PASSWORD` | `127.0.0.1` / `22` / `root` / (空) | 单 host 模式默认连接参数 |
 |  | `SSH_TIMEOUT` | `60` | 连接超时（秒） |
 |  | `SSH_KEEPALIVE_INTERVAL` | `30` | keepalive 间隔（秒） |
 |  | `SSH_SESSION_TIMEOUT` | `7200` | 会话超时（秒） |
-|  | `SSH_CLIENT_TYPE` | `paramiko` | SSH 客户端实现：`paramiko` / `asyncssh` |
+|  | `SSH_CLIENT_TYPE` | `paramiko` | SSH 客户端实现：仅 `paramiko` / `asyncssh` |
 |  | `SSH_FORCE_ENV_CONFIG` | `false` | 强制 env 配置覆盖 hosts.json |
 |  | `SSH_SUDO_PASSWORD` | (空) | sudo 密码，配合 `use_sudo=true` 走 `sudo -S` |
 
@@ -543,7 +549,7 @@ ssh-licco 的核心依赖是：
 
 - **[docs/API_REFERENCE.md](docs/API_REFERENCE.md)** - API 参考和错误处理
 - **[docs/skills/ssh-mcp-troubleshoot/SKILL.md](docs/skills/ssh-mcp-troubleshoot/SKILL.md)** - 故障排除指南
-- **[MCP_CONFIG_GUIDE.md](MCP_CONFIG_GUIDE.md)** - 配置故障排查
+- **[docs/SECURITY.md](docs/SECURITY.md)** - 安全边界、硬拦截与删除策略
 
 ---
 
@@ -559,8 +565,8 @@ ssh-licco 的核心依赖是：
 
 ### 配置文档
 
-- **[MCP_CONFIG_GUIDE.md](MCP_CONFIG_GUIDE.md)** - 完整配置指南
-- **[SECURITY_CONFIG_GUIDE.md](SECURITY_CONFIG_GUIDE.md)** - 安全配置详解
+- **[完整环境变量速查](#-完整环境变量速查)** - 唯一配置源与默认值
+- **[docs/SECURITY.md](docs/SECURITY.md)** - 安全配置详解
 
 ### API 文档
 
@@ -581,8 +587,8 @@ ssh-licco 的核心依赖是：
 
 | 文档 | 描述 | 位置 |
 |------|------|------|
-| 📖 配置指南 | 完整配置选项和场景 | [MCP_CONFIG_GUIDE.md](MCP_CONFIG_GUIDE.md) |
-| 🔐 安全指南 | 安全配置详解 | [SECURITY_CONFIG_GUIDE.md](SECURITY_CONFIG_GUIDE.md) |
+| 📖 配置速查 | 完整环境变量与默认值 | [完整环境变量速查](#-完整环境变量速查) |
+| 🔐 安全指南 | 安全配置详解 | [docs/SECURITY.md](docs/SECURITY.md) |
 | 📊 API 参考 | 完整 API 文档 | [docs/API_REFERENCE.md](docs/API_REFERENCE.md) |
 | 🎓 Skills | 开发、运维、安装指南 | [docs/skills/](docs/skills/) |
 | 📦 发布指南 | 版本发布流程 | [docs/skills/RELEASE_SKILL.md](docs/skills/RELEASE_SKILL.md) |

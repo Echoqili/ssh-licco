@@ -44,6 +44,35 @@ class SecurityError(Exception):
         self.hard_block = hard_block
 
 
+# 全局禁止删除命令（rm/rmdir/unlink）的开关，默认开启
+RM_FORBID_ENV = "SSH_FORBID_RM_COMMANDS"
+_RM_COMMAND_NAMES = {"rm", "rmdir", "unlink"}
+_FIND_DELETE_RE = re.compile(r"(?:^|[\s;&|])find\b[^;&|\n]*\s-delete\b")
+
+
+def rm_commands_forbidden() -> bool:
+    """读取 SSH_FORBID_RM_COMMANDS，默认 True（严禁 rm 相关命令）。"""
+    raw = os.getenv(RM_FORBID_ENV, "true").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def _contains_rm_command(command: str) -> bool:
+    """判断命令中是否调用了 rm/rmdir/unlink（含 sudo、xargs、bash -c 等包装）。"""
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        tokens = command.split()
+
+    for token in tokens:
+        # 引号包裹的完整子命令（如 bash -c "rm -rf /"）会作为单个 token 出现
+        for part in re.split(r"[\s;&|()`'\"]+", token):
+            if part.rsplit("/", 1)[-1] in _RM_COMMAND_NAMES:
+                return True
+
+    # find ... -delete 不是 rm 命令，但属于同类删除操作
+    return bool(_FIND_DELETE_RE.search(command))
+
+
 class CommandValidator:
     """命令验证器 - 防止命令注入攻击"""
 
@@ -534,51 +563,6 @@ class CommandValidator:
             for pattern, category in self.HARD_BLOCKED_PATTERNS
         ]
 
-    @classmethod
-    def from_config_file(
-        cls,
-        config_path: str,
-        security_level: SecurityLevel = SecurityLevel.BALANCED,
-    ) -> "CommandValidator":
-        """从 JSON 配置文件加载命令白名单
-
-        配置文件格式见 config/allowed_commands.example.json
-        支持 base / extended / extra 三个分区，命令合并到内置白名单之上。
-
-        Args:
-            config_path: JSON 配置文件路径
-            security_level: 安全级别
-        """
-        import json
-
-        path = Path(config_path)
-        if not path.exists():
-            raise FileNotFoundError(f"命令白名单配置文件不存在: {config_path}")
-
-        with open(path, encoding="utf-8") as f:
-            config = json.load(f)
-
-        # 收集所有 extra 命令（用户自定义，叠加在 base 之上）
-        extra_commands: set[str] = set()
-        for section in ("base", "extended", "extra"):
-            section_data = config.get(section, {})
-            if isinstance(section_data, dict):
-                # 按分类组织的命令
-                for category_cmds in section_data.values():
-                    if isinstance(category_cmds, list):
-                        extra_commands.update(
-                            cmd
-                            for cmd in category_cmds
-                            if isinstance(cmd, str) and not cmd.startswith("_")
-                        )
-            elif isinstance(section_data, list):
-                extra_commands.update(cmd for cmd in section_data if isinstance(cmd, str))
-
-        return cls(
-            security_level=security_level,
-            extra_allowed_commands=extra_commands,
-        )
-
     def _build_allowed_commands(self) -> set[str]:
         """构建允许的命令集合"""
         allowed = (
@@ -628,6 +612,21 @@ class CommandValidator:
                     f"如确需执行，请直接登录服务器操作。",
                     hard_block=True,
                 )
+
+        # 全局删除命令禁用（默认开启，可通过 SSH_FORBID_RM_COMMANDS=false 关闭）
+        if rm_commands_forbidden() and _contains_rm_command(command):
+            logger.warning(
+                "hard-block command rejected: category=rm_forbidden command=%s",
+                command,
+            )
+            raise SecurityError(
+                "删除命令已被全局禁用（category=rm_forbidden）。\n"
+                f"被阻止的命令：{command}\n"
+                "当前 SSH_FORBID_RM_COMMANDS=true，rm/rmdir/unlink 以及通过 "
+                "sudo、xargs、bash -c 等方式包装的删除都会被拦截。\n"
+                "如需放开，请在 MCP 配置中设置 SSH_FORBID_RM_COMMANDS=false 并重启服务。",
+                hard_block=True,
+            )
 
     def _check_hard_block(self, command: str) -> None:
         """validate_command 内部使用的硬拦截短路检查。"""
@@ -934,6 +933,29 @@ def parse_deletion_command(command: str) -> tuple[bool, list[str]]:
     return False, []
 
 
+def validate_deletion_targets(targets: list[str]) -> None:
+    """校验删除目标是否命中远程敏感路径黑名单。
+
+    命令执行层与 SFTP 文件层共用同一套黑名单（``FORBIDDEN_REMOTE_PATHS``），
+    避免 ``rm -r /etc`` 之类的删除命令绕过文件传输层的路径保护。
+    相对路径无法确定实际工作目录，交由调用方的工作目录约束，此处仅做格式检查。
+
+    Args:
+        targets: 待删除的目标路径列表
+
+    Raises:
+        SecurityError: 任一目标命中敏感路径或格式非法
+    """
+    from .remote_paths import _validate_remote_path
+
+    for target in targets:
+        if not target or target in (".", ".."):
+            continue
+        is_safe, error_message = _validate_remote_path(target, operation="delete")
+        if not is_safe:
+            raise SecurityError(error_message)
+
+
 def generate_backup_command(targets: list[str]) -> str:
     """为删除目标生成前置备份命令。
 
@@ -1118,7 +1140,6 @@ def create_validators_from_env():
     支持的环境变量：
     - SSH_SECURITY_LEVEL: 安全级别 (strict/balanced/relaxed)
     - SSH_EXTRA_ALLOWED_COMMANDS: 逗号分隔的额外允许命令
-    - SSH_ALLOWED_COMMANDS_FILE: JSON 白名单配置文件路径（优先级高于 SSH_EXTRA_ALLOWED_COMMANDS）
     - SSH_BASE_DIR: 基础目录
     """
     # 读取安全级别
@@ -1129,42 +1150,17 @@ def create_validators_from_env():
         security_level = SecurityLevel.BALANCED
         print(f"⚠️  未知的安全级别 '{level_str}'，使用默认值 'balanced'")
 
-    # 读取额外允许的命令（两种方式：配置文件 > 环境变量）
-    config_file = os.getenv("SSH_ALLOWED_COMMANDS_FILE", "")
+    # 读取额外允许的命令（逗号分隔）
     extra_commands: set[str] = set()
-
-    if config_file and os.path.exists(config_file):
-        # 方式 1：从 JSON 配置文件加载（结构化，推荐）
-        try:
-            command_validator = CommandValidator.from_config_file(
-                config_file, security_level=security_level
-            )
-        except Exception as e:
-            print(f"⚠️  加载白名单配置文件失败: {e}，回退到环境变量方式")
-            command_validator = None
-        else:
-            # 同时读取环境变量中的额外命令，叠加到配置文件之上
-            extra_commands_str = os.getenv("SSH_EXTRA_ALLOWED_COMMANDS", "")
-            if extra_commands_str:
-                extra_commands = set(
-                    cmd.strip() for cmd in extra_commands_str.split(",") if cmd.strip()
-                )
-                command_validator.extra_allowed_commands |= extra_commands
-                command_validator.allowed_commands = command_validator._build_allowed_commands()
-    else:
-        command_validator = None
-
-    if command_validator is None:
-        # 方式 2：从环境变量加载（简单，逗号分隔）
-        extra_commands_str = os.getenv("SSH_EXTRA_ALLOWED_COMMANDS", "")
-        if extra_commands_str:
-            extra_commands = set(
-                cmd.strip() for cmd in extra_commands_str.split(",") if cmd.strip()
-            )
-
-        command_validator = CommandValidator(
-            security_level=security_level, extra_allowed_commands=extra_commands
+    extra_commands_str = os.getenv("SSH_EXTRA_ALLOWED_COMMANDS", "")
+    if extra_commands_str:
+        extra_commands = set(
+            cmd.strip() for cmd in extra_commands_str.split(",") if cmd.strip()
         )
+
+    command_validator = CommandValidator(
+        security_level=security_level, extra_allowed_commands=extra_commands
+    )
 
     # 读取基础目录
     base_dir = os.getenv("SSH_BASE_DIR", "/home")

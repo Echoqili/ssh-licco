@@ -16,7 +16,6 @@
 - [线程池执行器](#线程池执行器)
 - [密钥管理](#密钥管理)
 - [配置管理](#配置管理)
-- [CLI 命令行](#cli-命令行)
 - [异常处理](#异常处理)
 - [日志管理](#日志管理)
 
@@ -1131,51 +1130,6 @@ server_config = ServerConfig(
     rate_limit=100
 )
 ```
-
----
-
-## CLI 命令行
-
-### 子命令
-
-ssh-licco 提供以下 CLI 子命令：
-
-| 子命令 | 说明 | 示例 |
-|--------|------|------|
-| `exec` | 执行远程命令 | `ssh-licco exec "ls -la"` |
-| `upload` | 上传文件 | `ssh-licco upload ./local.txt /remote.txt` |
-| `download` | 下载文件 | `ssh-licco download /remote.txt ./local.txt` |
-| `docker-build` | 远程 Docker 构建 | `ssh-licco docker-build myapp:latest` |
-| `list-hosts` | 列出已配置主机 | `ssh-licco list-hosts` |
-| `serve` | 启动 MCP 服务器 | `ssh-licco serve` |
-
-### 连接参数
-
-所有子命令共享以下连接参数：
-
-| 参数 | 环境变量 | 说明 |
-|------|----------|------|
-| `--host` | `SSH_HOST` | SSH 主机地址 |
-| `--port`, `-p` | `SSH_PORT` | SSH 端口（默认 22） |
-| `--username`, `-u` | `SSH_USER` | SSH 用户名 |
-| `--password` | `SSH_PASSWORD` | SSH 密码 |
-| `--connect-timeout` | `SSH_TIMEOUT` | 连接超时（默认 60） |
-
-### exec 参数
-
-| 参数 | 说明 |
-|------|------|
-| `cmd` | 要执行的命令（必填） |
-| `--timeout`, `-t` | 命令超时秒数（默认 60） |
-
-### docker-build 参数
-
-| 参数 | 说明 |
-|------|------|
-| `image` | Docker 镜像名称和标签（必填） |
-| `--context`, `-c` | 构建上下文目录（默认 `.`） |
-| `--dockerfile`, `-f` | Dockerfile 路径（默认 `./Dockerfile`） |
-| `--timeout`, `-t` | 构建超时秒数（默认 300） |
 
 ---
 

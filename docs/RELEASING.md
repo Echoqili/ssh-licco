@@ -15,11 +15,11 @@ python -m pytest tests -q
 node --test tests/install.test.cjs
 ```
 
-检查变更、提交并合并到 master 后，为通过检查的提交创建标签：
+检查变更、提交并合并到 `develop` 分支后，为通过检查的提交创建标签（后续统一从 `develop` 发包到 PyPI / GitHub Release / MCP Marketplace）：
 
 ```powershell
-git switch master
-git pull --ff-only github master
+git switch develop
+git pull --ff-only github develop
 git tag -a v2.8.1 -m "Release 2.8.1"
 git push github v2.8.1
 ```
@@ -46,7 +46,7 @@ git push github v2.8.1
 或运行：
 
 ```powershell
-gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref master -f release_ref=v2.8.0 -F publish=false
+gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref develop -f release_ref=v2.8.0 -F publish=false
 ```
 
 此模式执行测试、构建、隔离安装和 PyPI 状态查询，并保存验证产物；不会上传 PyPI、
@@ -54,10 +54,10 @@ gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref master -f release_ref=v
 
 ## 恢复失败的发布
 
-修复工作流后，使用最新 master 上的工作流处理原标签，不改原标签、不创建重复版本：
+修复工作流后，使用最新 `develop` 上的工作流处理原标签，不改原标签、不创建重复版本（如需同步发布到 MCP Registry / Marketplace，可追加 `-F publish_registry=true`）：
 
 ```powershell
-gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref master -f release_ref=v2.8.0 -F publish=true
+gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref develop -f release_ref=v2.8.0 -F publish=true -F publish_registry=true
 ```
 
 工作流控制脚本来自所选工作流提交，产品代码来自原标签，因此即使老标签没有新的恢复脚本，

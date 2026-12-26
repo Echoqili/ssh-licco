@@ -34,7 +34,7 @@ ssh-mcp/
 │   ├── logging_config.py      # Centralized logging (SSHLogger singleton)
 │   ├── watchdog.py            # Task monitoring & health check
 │   ├── exceptions.py         # Custom exception hierarchy
-│   ├── cli.py                # Python entry point (simplified to only start server)
+│   ├── __main__.py           # python -m ssh_mcp entry point
 │   └── clients/               # SSH client implementations
 │       ├── __init__.py        # Exports: SSHClientInterface, ClientType, etc.
 │       ├── interface.py       # Abstract base class + data models
@@ -78,7 +78,7 @@ User → npx ssh-licco
     │  ⑤ Verify dependency integrity   │
     └──────────┬────────────────────────┘
                ↓
-    ┌── cli.py (Python Entry) ──────┐
+    ┌── __main__.py (Python Entry) ─┐
     │  Only starts MCP server       │
     └──────────┬────────────────────┘
                ↓
@@ -93,7 +93,7 @@ User → npx ssh-licco
 
 2. **Incremental install (`install.js`)** - The postinstall script checks `venvHasInstallation()` first. If the venv already has valid dependencies, it skips deletion and does incremental `pip install -e .`. This makes re-installs nearly instant.
 
-3. **cli.py is stripped down** - No duplicate install logic. Only 17 lines: imports `run_server()` and calls it.
+3. **`__main__.py` is minimal** - No duplicate install logic. Only imports `run_server()` and calls it.
 
 4. **Dependency integrity check** - Every startup verifies `from ssh_mcp.server import SSHMCPServer; from ssh_mcp.session_manager import SessionManager` works. If not, auto-repairs.
 
@@ -243,7 +243,7 @@ Default client type in `ConnectionConfig`: `asyncssh`
         "SSH_TIMEOUT": "60",
         "SSH_KEEPALIVE_INTERVAL": "30",
         "SSH_SESSION_TIMEOUT": "7200",
-        "SSH_CLIENT_TYPE": "asyncssh",
+        "SSH_CLIENT_TYPE": "paramiko",
         "SSH_SECURITY_LEVEL": "balanced",
         "SSH_RATE_LIMIT": "true"
       }
@@ -258,7 +258,6 @@ Default client type in `ConnectionConfig`: `asyncssh`
 |--------|---------|
 | `ssh-licco.js` | Node.js wrapper - auto-install, Anaconda detection, integrity check |
 | `install.js` | npm postinstall - incremental venv install |
-| `cli.py` | Python entry - simplified startup only |
 | `server.py` | MCP server (SSHMCPServer) - tool registration & dispatch |
 | `service.py` | SSH service protocol, ClientType enum, HealthCheckResult |
 | `session_manager.py` | Session lifecycle (create/close/list), SessionInfo, SessionState |
@@ -330,7 +329,7 @@ Passwords with special characters work fine in JSON - no escaping needed.
 | `ssh_mcp/session_manager.py` | Session management |
 | `ssh_mcp/service.py` | Service protocol & health check |
 | `ssh_mcp/exceptions.py` | Exception hierarchy |
-| `ssh_mcp/cli.py` | Python entry point |
+| `ssh_mcp/__main__.py` | `python -m ssh_mcp` entry point |
 | `config/hosts.json` | Saved SSH hosts |
 | `pyproject.toml` | Package config |
 | `sync_version.py` | Version sync script (syncs all version files) |

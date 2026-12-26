@@ -26,6 +26,18 @@
   不再支持通过 `target_password` 把密码放入 `sshpass` 命令行；请在源服务器配置密钥认证。
   源服务器也需要预先信任目标主机。该操作由源端 scp/rsync 执行，不能提供与 SFTP 相同的
   路径隔离保证；对非可信来源不要开放服务器间复制。
+- 删除操作（命令中的 `rm`/`rmdir` 目标与 SFTP `delete`）默认拒绝敏感路径。
+  命令删除默认由 `SSH_FORBID_RM_COMMANDS=true` 直接禁止；关闭该开关后，敏感路径
+  （`/`、`.ssh`、`/etc`、`/root`、`/boot`、`/var/log` 等）仍会被拒绝。
+- SFTP `delete` 的 `remote_paths` 批量删除会逐条校验每个路径；`recursive=true` 时
+  仅删除目录内部条目并删除链接本身（不跟随目录内的符号链接），根路径仍按上述
+  敏感路径规则在远端规范化后校验。批量/递归删除在单个 MCP 请求内执行，
+  但删除范围更大，调用方应确认路径与 `SSH_BASE_DIR` 边界。
+- `SSH_FORBID_RM_COMMANDS` 默认 `true`，全局禁止执行 `rm`/`rmdir`/`unlink`
+  以及 `find ... -delete`；通过 `sudo`、`xargs`、`bash -c` 包装同样会被拦截。
+  该策略与安全级别、`confirm_dangerous`、`confirmation_layer` 无关。确需放开时，
+  显式设置 `SSH_FORBID_RM_COMMANDS=false` 并重启服务。SFTP `delete` 不受此开关影响，
+  仍按敏感路径黑名单校验。完整环境变量表见 README「完整环境变量速查」。
 
 ## 示例
 
@@ -33,7 +45,8 @@
 {
   "SSH_SECURITY_LEVEL": "strict",
   "SSH_BASE_DIR": "/home/deploy/app",
-  "SSH_LOCAL_BASE_DIR": "D:/transfers"
+  "SSH_LOCAL_BASE_DIR": "D:/transfers",
+  "SSH_FORBID_RM_COMMANDS": "true"
 }
 ```
 

@@ -607,6 +607,91 @@ class SSHSession:
                 except Exception:
                     pass
 
+    async def delete_files(self, remote_paths: list[str], recursive: bool = False) -> dict:
+        """通过 SFTP 批量删除远程文件；recursive=True 时递归删除目录。"""
+        if not self.is_connected:
+            raise ConnectionError("Not connected to SSH server")
+        async with self._connect_lock:
+            self._last_activity = datetime.now()
+            return await self._executor.submit(
+                self._delete_files_sync, remote_paths, recursive, timeout=300
+            )
+
+    def _delete_files_sync(self, remote_paths: list[str], recursive: bool = False) -> dict:
+        assert self.client is not None
+        sftp = None
+        deleted: list[dict] = []
+        failed: list[dict] = []
+        removed_total = 0
+        try:
+            sftp = self.client.open_sftp()
+            import stat as stat_mod
+
+            for raw_path in remote_paths:
+                try:
+                    target = self._safe_sftp_path(sftp, raw_path)
+                    st = sftp.lstat(target)
+                    if stat_mod.S_ISDIR(st.st_mode or 0):
+                        if not recursive:
+                            failed.append(
+                                {"path": target, "error": "is a directory (set recursive=true)"}
+                            )
+                            continue
+                        removed = self._delete_tree_sync(sftp, target)
+                    else:
+                        sftp.remove(target)
+                        removed = 1
+                    deleted.append({"path": target, "entries": removed})
+                    removed_total += removed
+                except Exception as e:
+                    failed.append({"path": raw_path, "error": str(e)})
+        except Exception as e:
+            return {
+                "success": False,
+                "message": f"Batch delete failed: {e}",
+                "session_id": self.session_id,
+            }
+        finally:
+            if sftp:
+                try:
+                    sftp.close()
+                except Exception:
+                    pass
+
+        message = f"Deleted {len(deleted)} path(s), {removed_total} entries removed"
+        if failed:
+            message += f", {len(failed)} failed"
+        return {
+            "success": not failed,
+            "message": message,
+            "deleted": deleted,
+            "failed": failed,
+            "session_id": self.session_id,
+        }
+
+    def _delete_tree_sync(self, sftp, root: str) -> int:
+        """迭代式后序遍历删除目录，避免深目录触发递归深度限制。"""
+        import stat as stat_mod
+
+        removed = 0
+        stack: list[tuple[str, bool]] = [(root, False)]
+        while stack:
+            path, visited = stack.pop()
+            if visited:
+                sftp.rmdir(path)
+                removed += 1
+                continue
+            stack.append((path, True))
+            for entry in sftp.listdir_attr(path):
+                child = f"{path.rstrip('/')}/{entry.filename}"
+                if stat_mod.S_ISDIR(entry.st_mode or 0):
+                    stack.append((child, False))
+                else:
+                    # 符号链接按普通条目删除，不跟随目标
+                    sftp.remove(child)
+                    removed += 1
+        return removed
+
     async def make_dir(self, remote_path: str) -> dict:
         """通过 SFTP 创建远程目录"""
         if not self.is_connected:

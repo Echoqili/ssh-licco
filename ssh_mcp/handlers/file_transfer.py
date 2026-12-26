@@ -55,12 +55,34 @@ async def handle_file_transfer(ctx: HandlerContext, args: dict) -> list[TextCont
             return [TextContent(type="text", text="append requires remote_path")]
         result = await session.write_file(remote_path, content, append=True)
     elif direction == "delete":
-        if not remote_path:
-            return [TextContent(type="text", text="delete requires remote_path")]
-        safe, err = _validate_remote_path(remote_path, operation="delete")
-        if not safe:
-            return [TextContent(type="text", text=f"❌ Delete blocked: {err}")]
-        result = await session.delete_file(remote_path)
+        raw_paths = args.get("remote_paths") or []
+        if isinstance(raw_paths, str):
+            raw_paths = [raw_paths]
+        if not isinstance(raw_paths, list):
+            return [TextContent(type="text", text="remote_paths must be an array of strings")]
+
+        paths: list[str] = []
+        for p in ([remote_path] if remote_path else []) + raw_paths:
+            if not isinstance(p, str) or not p:
+                return [
+                    TextContent(type="text", text="remote_paths must contain non-empty strings")
+                ]
+            if p not in paths:
+                paths.append(p)
+        if not paths:
+            return [TextContent(type="text", text="delete requires remote_path or remote_paths")]
+
+        for p in paths:
+            safe, err = _validate_remote_path(p, operation="delete")
+            if not safe:
+                return [TextContent(type="text", text=f"❌ Delete blocked: {err}")]
+
+        recursive = bool(args.get("recursive", False))
+        if len(paths) == 1 and not recursive:
+            result = await session.delete_file(paths[0])
+        else:
+            # 单次 MCP 请求内完成批量/递归删除
+            result = await session.delete_files(paths, recursive=recursive)
     elif direction == "mkdir":
         if not remote_path:
             return [TextContent(type="text", text="mkdir requires remote_path")]
@@ -166,9 +188,19 @@ async def handle_file_transfer(ctx: HandlerContext, args: dict) -> list[TextCont
             output = f"📁 Files in {result.get('path', '.')}:\n"
             for f in result["files"]:
                 output += f"  - {f}\n"
+        elif "deleted" in result:
+            output = f"✅ {result.get('message', 'Success')}\n"
+            for item in result["deleted"]:
+                output += f"  - {item['path']} ({item['entries']} entries)\n"
+            for item in result.get("failed", []):
+                output += f"  ❌ {item['path']}: {item['error']}\n"
         else:
             output = f"✅ {result.get('message', 'Success')}"
     else:
         output = f"❌ {result.get('message', 'Failed')}"
+        for item in result.get("deleted", []):
+            output += f"\n  ✅ {item['path']} ({item['entries']} entries)"
+        for item in result.get("failed", []):
+            output += f"\n  ❌ {item['path']}: {item['error']}"
 
     return [TextContent(type="text", text=output)]

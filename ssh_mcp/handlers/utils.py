@@ -147,6 +147,7 @@ def should_run_background(command: str) -> bool:
         r"\bwhich\s+",
         r"\bwhereis\s+",
         r"\bcommand\s+-v\s+",
+        r"\bmkdir\s+(-p|--parents)\b",
         r"\bpython\d*\s+(-V|--version)\b",
         r"\bnode\s+(-v|--version)\b",
         r"\bnpm\s+(-v|--version)\b",

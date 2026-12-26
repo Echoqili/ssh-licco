@@ -99,8 +99,9 @@ def test_hard_block_rejects_disk_destructive(cmd: str, level: SecurityLevel) -> 
 
 @pytest.mark.parametrize("cmd", SAFE_DELETE)
 @pytest.mark.parametrize("level", ALL_LEVELS)
-def test_safe_delete_still_allowed(cmd: str, level: SecurityLevel) -> None:
+def test_safe_delete_still_allowed(cmd: str, level: SecurityLevel, monkeypatch) -> None:
     """rm /tmp/file, rmdir empty, and rm -f single file must NOT be hard-blocked."""
+    monkeypatch.setenv("SSH_FORBID_RM_COMMANDS", "false")
     v = CommandValidator(security_level=level)
     # check_hard_block is the only thing we're testing here; should not raise.
     v.check_hard_block(cmd)
@@ -117,11 +118,54 @@ def test_safe_delete_still_allowed(cmd: str, level: SecurityLevel) -> None:
     "rm -rf ../sibling",
     "rm -rf .",
 ])
-def test_soft_risk_relative_path_not_hard_blocked(cmd: str) -> None:
+def test_soft_risk_relative_path_not_hard_blocked(cmd: str, monkeypatch) -> None:
     """Relative-path rm -rf must not be hard-blocked (only absolute paths are)."""
+    monkeypatch.setenv("SSH_FORBID_RM_COMMANDS", "false")
     v = CommandValidator(security_level=SecurityLevel.BALANCED)
     # check_hard_block should pass (no exception)
     v.check_hard_block(cmd)
+
+
+# ---------------------------------------------------------------------------
+# 4.5.1: rm 相关命令默认全局禁用（SSH_FORBID_RM_COMMANDS=true）
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("cmd", [
+    "rm -f /tmp/x",
+    "rmdir /tmp/empty_dir",
+    "unlink /tmp/link",
+    "sudo rm -f /tmp/x",
+    "/bin/rm /tmp/x",
+    "xargs rm -f",
+    "bash -c 'rm -f /tmp/x'",
+    "ls && rm -rf ./build",
+    "find /tmp -name '*.tmp' -delete",
+])
+def test_rm_commands_forbidden_by_default(cmd: str, monkeypatch) -> None:
+    """默认配置下 rm/rmdir/unlink（含 sudo/xargs/bash -c/find -delete）一律硬拦截。"""
+    monkeypatch.delenv("SSH_FORBID_RM_COMMANDS", raising=False)
+    v = CommandValidator(security_level=SecurityLevel.RELAXED)
+    with pytest.raises(SecurityError) as exc_info:
+        v.check_hard_block(cmd)
+    assert exc_info.value.hard_block is True
+    assert "rm_forbidden" in str(exc_info.value)
+
+
+def test_rm_commands_allowed_when_disabled(monkeypatch) -> None:
+    """显式关闭开关后，普通 rm 不再被该策略拦截（仍受其他安全规则约束）。"""
+    from ssh_mcp.security import rm_commands_forbidden
+
+    monkeypatch.setenv("SSH_FORBID_RM_COMMANDS", "false")
+    assert rm_commands_forbidden() is False
+    CommandValidator(security_level=SecurityLevel.RELAXED).check_hard_block("rm -f /tmp/x")
+
+
+@pytest.mark.parametrize("cmd", ["echo ok", "ls -la", "grep -r foo /var/log/app.log"])
+def test_non_rm_commands_not_blocked_by_rm_policy(cmd: str, monkeypatch) -> None:
+    """非删除命令不受 rm 全局禁用影响。"""
+    monkeypatch.delenv("SSH_FORBID_RM_COMMANDS", raising=False)
+    CommandValidator(security_level=SecurityLevel.RELAXED).check_hard_block(cmd)
 
 
 # ---------------------------------------------------------------------------
@@ -246,6 +290,37 @@ def test_parse_deletion_command_ignores_non_deletion_commands(cmd: str) -> None:
     is_deletion, targets = parse_deletion_command(cmd)
     assert is_deletion is False
     assert targets == []
+
+
+@pytest.mark.parametrize("targets", [
+    ["/etc"],
+    ["/etc/passwd"],
+    ["/etc/*"],
+    ["/root"],
+    ["/root/.ssh"],
+    ["/boot"],
+    ["/var/log/syslog"],
+    ["/home/user/.ssh/id_rsa"],
+    ["/tmp/ok", "/etc"],
+    ["/"],
+])
+def test_validate_deletion_targets_rejects_sensitive_paths(targets: list[str]) -> None:
+    """删除目标命中敏感路径黑名单时应抛 SecurityError（与安全级别无关）。"""
+    from ssh_mcp.security import SecurityError, validate_deletion_targets
+    with pytest.raises(SecurityError):
+        validate_deletion_targets(targets)
+
+
+@pytest.mark.parametrize("targets", [
+    ["/tmp/data"],
+    ["./data"],
+    ["relative/dir"],
+    ["/home/user/project"],
+])
+def test_validate_deletion_targets_allows_normal_paths(targets: list[str]) -> None:
+    """``/tmp``、相对路径等普通目标应放行。"""
+    from ssh_mcp.security import validate_deletion_targets
+    validate_deletion_targets(targets)
 
 
 def test_generate_backup_command_quotes_targets() -> None:

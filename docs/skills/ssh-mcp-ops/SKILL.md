@@ -47,7 +47,7 @@ ssh-licco exec --host <ip> -u <user> --password <pwd> "<command>"
 | 1 | `ssh_connect` | Connect to SSH server (auto-reads env vars / saved config) |
 | 2 | `ssh_execute` | Execute commands (auto-connect, background, long tasks) |
 | 3 | `ssh_disconnect` | Disconnect or list active sessions |
-| 4 | `ssh_file_transfer` | Upload/download/list files via SFTP |
+| 4 | `ssh_file_transfer` | Upload/download/list/write/delete files via SFTP (batch & recursive delete) |
 | 5 | `ssh_host` | Manage server configs (list/add/remove) |
 | 6 | `ssh_docker` | Docker management (ps/images/build/logs) |
 | 7 | `ssh_generate_key` | Generate SSH key pairs |
@@ -101,7 +101,21 @@ ssh_execute, session_id=xxx, command=python train.py, background=true, wait=true
 
 ```
 ssh_file_transfer, session_id=xxx, local_path=/local/file.txt, remote_path=/remote/file.txt, direction=upload
+ssh_file_transfer, session_id=xxx, remote_path=/remote/file.txt, local_path=/local/file.txt, direction=download
+ssh_file_transfer, session_id=xxx, remote_path=/remote/dir, direction=list
+ssh_file_transfer, session_id=xxx, remote_path=/remote/file.txt, direction=delete
 ```
+
+Batch / recursive delete (one MCP call, one rate-limit slot):
+
+```
+ssh_file_transfer, session_id=xxx, remote_paths=["/remote/a.log", "/remote/cache"], direction=delete
+ssh_file_transfer, session_id=xxx, remote_path=/remote/.cache, direction=delete, recursive=true
+```
+
+Deleting a directory without `recursive=true` fails. Sensitive paths (`/`, `.ssh`, `/etc`,
+`/root`, `/boot`, `/var/log` …) are always rejected, and every path is validated after
+remote canonicalization.
 
 ### Docker Operations
 
@@ -171,10 +185,14 @@ ssh_generate_key, key_type=rsa, key_size=4096, save_path=~/.ssh/id_rsa
 ### ssh_file_transfer
 | Parameter | Required | Default | Description |
 |-----------|----------|---------|-------------|
-| session_id | Yes | - | Session ID |
-| local_path | Yes | - | Local file path |
-| remote_path | Yes | - | Remote file path |
-| direction | Yes | - | upload/download/list |
+| session_id | No | - | Session ID. Omit to auto-connect via env vars |
+| direction | Yes | - | upload/download/list/write/append/delete/mkdir/stat/remote_copy |
+| local_path | For upload/download | - | Local file path |
+| remote_path | Per direction | - | Remote file/dir path (source path for remote_copy) |
+| remote_paths | No | - | delete: extra paths for batch delete in the same call |
+| recursive | No | false | delete: recursively remove directory contents |
+| content | For write/append | - | Content written to the remote file |
+| target_host / target_path | For remote_copy | - | Destination host and path (key auth only) |
 
 ### ssh_host
 | Parameter | Required | Default | Description |

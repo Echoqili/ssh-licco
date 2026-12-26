@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Transfer files between local and remote servers via SFTP, supporting upload, download, and directory listing.
+Transfer files between local and remote servers via SFTP, supporting upload, download, directory listing, and single/batch/recursive deletion.
 
 ## Requirements
 
@@ -38,6 +38,36 @@ The system SHALL support listing files and directories on a remote server.
 - WHEN ssh_file_transfer is called with direction="list" and remote_path
 - THEN the system SHALL list the contents of the remote directory
 - AND return a list of files and subdirectories
+
+### Requirement: Batch and Recursive Deletion
+
+The system SHALL support deleting multiple remote paths and removing non-empty directories within a single MCP tool call.
+
+#### Scenario: Batch delete files
+
+- GIVEN an active SSH session exists
+- WHEN ssh_file_transfer is called with direction="delete" and remote_paths containing multiple paths
+- THEN the system SHALL delete every path in one tool call
+- AND report per-path success or failure
+
+#### Scenario: Recursive directory removal
+
+- GIVEN an active SSH session exists
+- WHEN ssh_file_transfer is called with direction="delete", a directory remote_path, and recursive=true
+- THEN the system SHALL remove the directory contents and the directory itself
+- AND SHALL NOT follow symbolic links found inside the directory
+
+#### Scenario: Directory without recursive flag
+
+- GIVEN an active SSH session exists
+- WHEN direction="delete" targets a directory without recursive=true
+- THEN the system SHALL leave the directory untouched and report a failure for that path
+
+#### Scenario: Sensitive path rejected
+
+- GIVEN a delete request containing a sensitive path such as /etc or .ssh
+- WHEN the paths are validated
+- THEN the system SHALL block the whole request without deleting anything
 
 ### Requirement: Transfer Error Handling
 
