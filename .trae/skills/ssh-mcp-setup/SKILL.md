@@ -94,7 +94,7 @@ User → npx ssh-licco
 ## Requirements
 
 - **Python**: >=3.10, <3.14
-- **Core dependencies**: mcp>=1.0.0, asyncssh>=2.17.0, paramiko>=2.0.0, pydantic>=2.0.0, pydantic-settings>=2.0.0
+- **Core dependencies**: mcp>=2.2.0, anyio>=4.8,<5.0, asyncssh>=2.17.0, paramiko>=3.4.0, pydantic>=2.10.0, pydantic-settings>=2.6.0
 - **Key management**: cryptography (for SSH key generation)
 
 ## Trae IDE MCP Configuration
@@ -107,7 +107,8 @@ The most stable approach is to use the **isolated venv** directly, bypassing Nod
 {
   "mcpServers": {
     "ssh-licco": {
-      "command": "C:\\Users\\<YourName>\\.ssh-licco-venv\\Scripts\\ssh-licco.exe",
+      "command": "C:\\Users\\<YourName>\\.ssh-licco-venv\\Scripts\\python.exe",
+      "args": ["-m", "ssh_mcp"],
       "env": {
         "SSH_HOST": "192.168.1.100",
         "SSH_USER": "root",
@@ -133,7 +134,8 @@ The most stable approach is to use the **isolated venv** directly, bypassing Nod
 Linux/macOS equivalent:
 ```json
 {
-  "command": "/home/<user>/.ssh-licco-venv/bin/ssh-licco"
+  "command": "/home/<user>/.ssh-licco-venv/bin/python",
+  "args": ["-m", "ssh_mcp"]
 }
 ```
 
@@ -141,7 +143,7 @@ Linux/macOS equivalent:
 1. Open Trae IDE Settings
 2. Search for "MCP"
 3. Add SSH MCP server
-4. Configure command: `C:\Users\<YourName>\.ssh-licco-venv\Scripts\ssh-licco.exe`
+4. Configure command: `C:\Users\<YourName>\.ssh-licco-venv\Scripts\python.exe` with args `-m ssh_mcp`
 5. Add environment variables
 
 ### Method 2: Via JSON Config
@@ -168,31 +170,14 @@ MCP (Model Context Protocol) uses **stdio** (stdin/stdout) for JSON-RPC communic
 
 ## Environment Variables
 
-### Connection Settings
+完整环境变量表（仓库唯一配置源）见根目录 `README.md` 的「完整环境变量速查」。
+
+仅在此补充 skill 相关项：
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| SSH_HOST | 127.0.0.1 | SSH server hostname |
-| SSH_PORT | 22 | SSH server port |
-| SSH_USER | root | SSH username |
-| SSH_PASSWORD | - | SSH password |
-| SSH_TIMEOUT | 60 | Connection timeout (seconds) |
-| SSH_KEEPALIVE_INTERVAL | 30 | Keepalive interval (seconds) |
-| SSH_SESSION_TIMEOUT | 7200 | Session timeout (seconds) |
-| SSH_CLIENT_TYPE | asyncssh | SSH client (paramiko/asyncssh) |
-| SSH_FORCE_ENV_CONFIG | false | Force env vars as highest priority |
 | SSH_LICCO_AUTO_INSTALL | true | Enable/disable auto-install on first run |
-
-### Security Settings
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| SSH_SECURITY_LEVEL | balanced | Security level (strict/balanced/relaxed) |
-| SSH_EXTRA_ALLOWED_COMMANDS | - | Additional allowed commands (comma-separated) |
-| SSH_RATE_LIMIT | true | Enable rate limiting (bool: true/false) |
-| SSH_RATE_LIMIT_MAX | 30 | Max requests per window |
-| SSH_RATE_LIMIT_WINDOW | 60 | Time window in seconds |
-| SSH_AUDIT_LOG_PATH | - | Audit log file path |
+| SSH_FORBID_RM_COMMANDS | true | Globally forbid rm/rmdir/unlink/find -delete (hard block) |
 
 ## Local Configuration Files
 
@@ -346,8 +331,7 @@ ssh-copy-id user@server
 ### Local Development
 ```bash
 pip install -e .
-ssh-licco --help
-python -m ssh_mcp.server
+python -m ssh_mcp
 ```
 
 ### Run Tests

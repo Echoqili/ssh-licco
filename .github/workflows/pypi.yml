@@ -49,6 +49,7 @@ jobs:
       - name: Check out release tooling
         uses: actions/checkout@v7.0.1
         with:
+          ref: develop
           path: release-control
           fetch-depth: 0
           persist-credentials: false
@@ -150,11 +151,12 @@ jobs:
 
   publish-mcp-registry:
     needs: [package, github-release]
-    if: inputs.publish_registry && inputs.publish
+    if: github.event_name == 'push' || (inputs.publish_registry && inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -164,6 +166,7 @@ jobs:
       - name: Check out current registry tooling
         uses: actions/checkout@v7.0.1
         with:
+          ref: develop
           path: release-control
           persist-credentials: false
       - uses: actions/setup-python@v7.1.0
@@ -172,6 +175,4 @@ jobs:
       - run: python -m pip install requests
       - name: Publish to MCP Registry
         working-directory: source
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: python ../release-control/scripts/publish_mcp_registry.py

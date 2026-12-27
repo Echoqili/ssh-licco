@@ -142,7 +142,7 @@ if (!fs.existsSync(pythonBinary)) {
     }
 }
 
-const proc = spawn(pythonBinary, ['-m', 'ssh_mcp.server', ...process.argv.slice(2)], {
+const proc = spawn(pythonBinary, ['-m', 'ssh_mcp', ...process.argv.slice(2)], {
     stdio: 'inherit',
     env: process.env
 });

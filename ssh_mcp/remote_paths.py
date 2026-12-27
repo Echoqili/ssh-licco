@@ -94,6 +94,7 @@ def _validate_remote_path(remote_path: str, operation: str = "access") -> tuple[
 
     if normalized == "/" or ".ssh" in PurePosixPath(normalized).parts:
         return False, "Root and SSH credential paths are protected"
+
     path_for_check = normalized.rstrip("/*") or "/"
     for forbidden in FORBIDDEN_REMOTE_PATHS:
         if forbidden.endswith("/*"):

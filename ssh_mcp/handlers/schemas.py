@@ -169,7 +169,7 @@ TOOLS: dict[str, Tool] = {
     ),
     "ssh_file_transfer": Tool(
         name="ssh_file_transfer",
-        description="Transfer and manage files between local and remote server via SFTP. Supports upload, download, list, write (write content directly to remote file), append, delete, mkdir, stat, and remote_copy (server-to-server direct transfer via scp/rsync, avoiding local relay).",
+        description="Transfer and manage files between local and remote server via SFTP. Supports upload, download, list, write (write content directly to remote file), append, delete (single, batch via remote_paths, and recursive directory removal), mkdir, stat, and remote_copy (server-to-server direct transfer via scp/rsync, avoiding local relay).",
         inputSchema={
             "type": "object",
             "properties": {
@@ -214,6 +214,16 @@ TOOLS: dict[str, Tool] = {
                 "remote_path": {
                     "type": "string",
                     "description": "Remote file/directory path. Required for all directions. For remote_copy, this is the source path on the connected server.",
+                },
+                "remote_paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "delete: batch of additional remote paths to delete in the same request. Combined with remote_path; executed in one rate-limited MCP call.",
+                },
+                "recursive": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "delete: recursively remove directories (including all contents). Without it, deleting a directory fails.",
                 },
                 "content": {
                     "type": "string",

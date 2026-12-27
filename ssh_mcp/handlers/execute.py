@@ -15,6 +15,7 @@ from ..security import (
     format_backup_prompt,
     generate_backup_command,
     parse_deletion_command,
+    validate_deletion_targets,
 )
 from .connect import handle_connect
 from .context import HandlerContext
@@ -47,6 +48,37 @@ async def handle_execute(ctx: HandlerContext, args: dict) -> list[TextContent]:
     confirm_dangerous = args.get("confirm_dangerous", False)
     confirmation_layer = args.get("confirmation_layer", 1)  # 当前确认层级
 
+    # 硬拦截：与安全级别、confirm_dangerous、confirmation_layer 都无关，任何情况下都生效。
+    # 必须放在多层确认之前，否则灾难性命令会先收到“需要更多确认层级”的误导性提示。
+    try:
+        command_validator.check_hard_block(command)
+    except SecurityError as e:
+        ctx.logger.error(f"Command hard-blocked: {e}")
+        return [
+            TextContent(
+                type="text",
+                text=f"""❌ 命令被硬拦截，无法绕过
+
+Command: {command}
+Reason: {str(e)}
+
+此操作属于灾难性命令（如 rm -rf 绝对路径、mkfs、dd 覆盘、fork-bomb 等），
+任何安全级别、任何参数（包括 confirm_dangerous=true）都无法使其通过 MCP 执行。
+如确需执行，请直接通过 SSH 登录服务器操作。
+
+Current security level: {os.getenv("SSH_SECURITY_LEVEL", "balanced")}""",
+            )
+        ]
+
+    # 删除目标敏感路径检查：与文件传输层共用同一黑名单，防止 rm -r /etc 绕过路径保护
+    is_deletion, delete_targets = parse_deletion_command(command)
+    if is_deletion:
+        try:
+            validate_deletion_targets(delete_targets)
+        except SecurityError as e:
+            ctx.logger.warning(f"Deletion target rejected by path policy: {command}")
+            return [TextContent(type="text", text=f"命令已被安全机制阻止: {e}")]
+
     # 多层安全确认检查
     can_execute, confirmation_message = command_validator.check_multi_layer_confirmation(
         command, confirm_dangerous, confirmation_layer
@@ -77,27 +109,6 @@ async def handle_execute(ctx: HandlerContext, args: dict) -> list[TextContent]:
     if confirmation_message:
         ctx.logger.info(f"Multi-layer confirmation passed: {confirmation_message}")
 
-    # 硬拦截：与安全级别、confirm_dangerous、confirmation_layer 都无关，任何情况下都生效
-    try:
-        command_validator.check_hard_block(command)
-    except SecurityError as e:
-        ctx.logger.error(f"Command hard-blocked: {e}")
-        return [
-            TextContent(
-                type="text",
-                text=f"""❌ 命令被硬拦截，无法绕过
-
-Command: {command}
-Reason: {str(e)}
-
-此操作属于灾难性命令（如 rm -rf 绝对路径、mkfs、dd 覆盘、fork-bomb 等），
-任何安全级别、任何参数（包括 confirm_dangerous=true）都无法使其通过 MCP 执行。
-如确需执行，请直接通过 SSH 登录服务器操作。
-
-Current security level: {os.getenv("SSH_SECURITY_LEVEL", "balanced")}""",
-            )
-        ]
-
     try:
         command_validator.validate_command(command)
     except SecurityError as e:
@@ -110,7 +121,6 @@ Current security level: {os.getenv("SSH_SECURITY_LEVEL", "balanced")}""",
         background = should_run_background(command)
 
     # 删除操作备份确认：在真正执行前让用户决定是否先备份
-    is_deletion, delete_targets = parse_deletion_command(command)
     if is_deletion:
         backup_before_delete = args.get("backup_before_delete")
         if backup_before_delete is None:

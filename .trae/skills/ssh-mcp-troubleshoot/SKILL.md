@@ -312,6 +312,8 @@ python smart_install.py
 
 ### 13. Anaconda `ModuleNotFoundError: No module named 'ssh_mcp'`
 
+> 注：已移除 `ssh-licco` 控制台入口，统一使用 `python -m ssh_mcp`；以下为旧版排查记录，排查思路仍适用。
+
 **Symptoms**:
 - 错误栈指向 `D:\software\anaconda\Scripts\ssh-licco.exe\__main__.py`
 - `ModuleNotFoundError: No module named 'ssh_mcp'`
@@ -341,7 +343,7 @@ Get-ChildItem D:\software\anaconda\Lib\site-packages | Where-Object { $_.Name -l
 # → ~sh_licco-0.5.5.dist-info 目录（带 ~ 前缀 = pip 标记为损坏）
 
 # 4. 尝试直接导入验证
-D:\software\anaconda\python.exe -c "from ssh_mcp.cli import main; print('OK')"
+D:\software\anaconda\python.exe -c "import ssh_mcp; print('OK')"
 # → ModuleNotFoundError: No module named 'ssh_mcp'
 
 # 5. 尝试 pip 安装后再次验证
@@ -368,7 +370,7 @@ D:\software\anaconda\python.exe -m pip install -e D:\pyworkplace\ssh-mcp
 # → Successfully installed ssh-licco-0.5.5
 
 # Step 4: Verify complete import chain
-D:\software\anaconda\python.exe -c "from ssh_mcp.server import SSHMCPServer; from ssh_mcp.session_manager import SessionManager; from ssh_mcp.cli import main; print('OK')"
+D:\software\anaconda\python.exe -c "from ssh_mcp.server import SSHMCPServer; from ssh_mcp.session_manager import SessionManager; import ssh_mcp; print('OK')"
 # → OK ✅
 ```
 
@@ -382,7 +384,7 @@ D:\software\anaconda\python.exe -c "from ssh_mcp.server import SSHMCPServer; fro
 | 一键清理残留 | `python -c "import shutil, os; ... shutil.rmtree(...)"` |
 | 强制重装 | `<Anaconda>\python.exe -m pip install --force-reinstall ssh-licco` |
 | 安装本地开发版 | `<Anaconda>\python.exe -m pip install -e D:\path\to\ssh-mcp` |
-| 验证导入链 | `python -c "from ssh_mcp.server import SSHMCPServer; from ssh_mcp.session_manager import SessionManager; from ssh_mcp.cli import main; print('OK')"` |
+| 验证导入链 | `python -c "from ssh_mcp.server import SSHMCPServer; from ssh_mcp.session_manager import SessionManager; import ssh_mcp; print('OK')"` |
 
 **Prevention**:
 - 如果要在 Anaconda 中使用，统一用 `D:\software\anaconda\python.exe -m pip install` 操作

@@ -278,6 +278,76 @@ class TestHandleFileTransfer:
         assert len(result) == 1
 
     @pytest.mark.asyncio
+    async def test_delete_batch_uses_single_session_call(self, server):
+        mock_session = MagicMock()
+        mock_session.delete_files = AsyncMock(
+            return_value={
+                "success": True,
+                "message": "Deleted 2 path(s), 3 entries removed",
+                "deleted": [
+                    {"path": "/home/user/a", "entries": 1},
+                    {"path": "/home/user/b", "entries": 2},
+                ],
+                "failed": [],
+            }
+        )
+        server.session_manager = MagicMock()
+        server.session_manager.get_session = AsyncMock(return_value=mock_session)
+        result = await handle_file_transfer(
+            server._ctx,
+            {
+                "session_id": "s1",
+                "direction": "delete",
+                "remote_paths": ["/home/user/a", "/home/user/b"],
+            },
+        )
+        mock_session.delete_files.assert_awaited_once_with(
+            ["/home/user/a", "/home/user/b"], recursive=False
+        )
+        assert "entries removed" in result[0].text
+
+    @pytest.mark.asyncio
+    async def test_delete_recursive_flag_is_forwarded(self, server):
+        mock_session = MagicMock()
+        mock_session.delete_files = AsyncMock(
+            return_value={
+                "success": True,
+                "message": "Deleted 1 path(s), 1 entries removed",
+                "deleted": [{"path": "/home/user/dir", "entries": 1}],
+                "failed": [],
+            }
+        )
+        server.session_manager = MagicMock()
+        server.session_manager.get_session = AsyncMock(return_value=mock_session)
+        await handle_file_transfer(
+            server._ctx,
+            {
+                "session_id": "s1",
+                "direction": "delete",
+                "remote_path": "/home/user/dir",
+                "recursive": True,
+            },
+        )
+        mock_session.delete_files.assert_awaited_once_with(["/home/user/dir"], recursive=True)
+
+    @pytest.mark.asyncio
+    async def test_delete_batch_rejects_sensitive_path(self, server):
+        mock_session = MagicMock()
+        mock_session.delete_files = AsyncMock()
+        server.session_manager = MagicMock()
+        server.session_manager.get_session = AsyncMock(return_value=mock_session)
+        result = await handle_file_transfer(
+            server._ctx,
+            {
+                "session_id": "s1",
+                "direction": "delete",
+                "remote_paths": ["/home/user/a", "/etc"],
+            },
+        )
+        mock_session.delete_files.assert_not_awaited()
+        assert "blocked" in result[0].text.lower()
+
+    @pytest.mark.asyncio
     async def test_unknown_direction(self, server):
         mock_session = MagicMock()
         server.session_manager = MagicMock()
@@ -409,6 +479,9 @@ class TestShouldRunBackground:
     def test_docker_exec_not_background(self, server):
         assert should_run_background("docker exec -it mycontainer bash") is False
 
+    def test_mkdir_p_not_background(self, server):
+        assert should_run_background("mkdir -p /tmp/mcp_boundary_test") is False
+
 
 class TestHandleExecute:
     @pytest.mark.asyncio
@@ -424,6 +497,41 @@ class TestHandleExecute:
         )
         assert len(result) == 1
         assert "blocked" in result[0].text.lower() or "阻止" in result[0].text
+
+    @pytest.mark.asyncio
+    async def test_hard_block_takes_precedence_over_confirmation(self, server):
+        """灾难性命令应直接返回硬拦截，而不是提示需要更多确认层级。"""
+        result = await handle_execute(
+            server._ctx,
+            {
+                "session_id": "s1",
+                "command": "rm -rf /",
+                "timeout": 30,
+                "background": False,
+            },
+        )
+        assert len(result) == 1
+        assert "硬拦截" in result[0].text
+        assert "需要更多确认层级" not in result[0].text
+
+    @pytest.mark.asyncio
+    async def test_deletion_of_sensitive_path_blocked(self, server, monkeypatch):
+        """rm -r /etc 之类的敏感路径删除应在备份确认之前被阻止。"""
+        monkeypatch.setenv("SSH_FORBID_RM_COMMANDS", "false")
+        result = await handle_execute(
+            server._ctx,
+            {
+                "session_id": "s1",
+                "command": "rm -r /etc",
+                "timeout": 30,
+                "background": False,
+                "backup_before_delete": False,
+            },
+        )
+        assert len(result) == 1
+        text = result[0].text
+        assert "禁止delete敏感路径" in text
+        assert "检测到递归删除操作" not in text
 
     @pytest.mark.asyncio
     async def test_session_not_found(self, server):
@@ -442,8 +550,9 @@ class TestHandleExecute:
         assert "not found" in result[0].text.lower()
 
     @pytest.mark.asyncio
-    async def test_deletion_backup_prompt_when_not_specified(self, server):
+    async def test_deletion_backup_prompt_when_not_specified(self, server, monkeypatch):
         """递归删除命令在未指定 backup_before_delete 时应返回备份确认提示。"""
+        monkeypatch.setenv("SSH_FORBID_RM_COMMANDS", "false")
         result = await handle_execute(
             server._ctx,
             {
@@ -460,8 +569,9 @@ class TestHandleExecute:
         assert "./data" in text
 
     @pytest.mark.asyncio
-    async def test_deletion_backup_prepended_when_enabled(self, server):
+    async def test_deletion_backup_prepended_when_enabled(self, server, monkeypatch):
         """backup_before_delete=true 时应先执行备份再执行删除。"""
+        monkeypatch.setenv("SSH_FORBID_RM_COMMANDS", "false")
         mock_session = MagicMock()
         mock_session.config.host = "1.2.3.4"
         mock_session.config.port = 22
@@ -492,8 +602,9 @@ class TestHandleExecute:
         assert "rm -rf ./data" in executed
 
     @pytest.mark.asyncio
-    async def test_deletion_no_backup_when_disabled(self, server):
+    async def test_deletion_no_backup_when_disabled(self, server, monkeypatch):
         """backup_before_delete=false 时应直接执行删除，不附加备份命令。"""
+        monkeypatch.setenv("SSH_FORBID_RM_COMMANDS", "false")
         mock_session = MagicMock()
         mock_session.config.host = "1.2.3.4"
         mock_session.config.port = 22
@@ -521,8 +632,9 @@ class TestHandleExecute:
         assert captured["command"] == "rm -rf ./data"
 
     @pytest.mark.asyncio
-    async def test_deletion_backup_prepended_when_user_inputs_true_string(self, server):
+    async def test_deletion_backup_prepended_when_user_inputs_true_string(self, server, monkeypatch):
         """模拟用户回复字符串 'true'，备份命令应被 prepend 到 rm 命令之前。"""
+        monkeypatch.setenv("SSH_FORBID_RM_COMMANDS", "false")
         mock_session = MagicMock()
         mock_session.config.host = "1.2.3.4"
         mock_session.config.port = 22

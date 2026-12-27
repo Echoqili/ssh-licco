@@ -181,6 +181,58 @@ def test_sftp_checks_resolved_paths(method, args, operation):
     sftp.close.assert_called()
 
 
+def test_recursive_delete_tree_removes_contents_then_dir():
+    import stat
+
+    session = SSHSession(ConnectionConfig(host="example.test", username="user", password="test"))
+    session.client = MagicMock()
+    sftp = session.client.open_sftp.return_value
+    sftp.normalize.side_effect = lambda path: path
+    sftp.lstat.return_value = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755)
+    sftp.listdir_attr.side_effect = lambda path: {
+        "/home/user/project": [
+            SimpleNamespace(filename="a.txt", st_mode=stat.S_IFREG | 0o644),
+            SimpleNamespace(filename="sub", st_mode=stat.S_IFDIR | 0o755),
+        ],
+        "/home/user/project/sub": [
+            SimpleNamespace(filename="b.txt", st_mode=stat.S_IFREG | 0o644),
+        ],
+    }[path]
+
+    with patch("ssh_mcp.security.path_validator", PathValidator(base_dir="/home")):
+        result = session._delete_files_sync(["/home/user/project"], recursive=True)
+
+    assert result["success"] is True
+    assert result["deleted"] == [{"path": "/home/user/project", "entries": 4}]
+    assert [call.args[0] for call in sftp.remove.call_args_list] == [
+        "/home/user/project/a.txt",
+        "/home/user/project/sub/b.txt",
+    ]
+    assert [call.args[0] for call in sftp.rmdir.call_args_list] == [
+        "/home/user/project/sub",
+        "/home/user/project",
+    ]
+    sftp.close.assert_called_once()
+
+
+def test_delete_files_requires_recursive_for_directory():
+    import stat
+
+    session = SSHSession(ConnectionConfig(host="example.test", username="user", password="test"))
+    session.client = MagicMock()
+    sftp = session.client.open_sftp.return_value
+    sftp.normalize.side_effect = lambda path: path
+    sftp.lstat.return_value = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755)
+
+    with patch("ssh_mcp.security.path_validator", PathValidator(base_dir="/home")):
+        result = session._delete_files_sync(["/home/user/project"], recursive=False)
+
+    assert result["success"] is False
+    assert result["deleted"] == []
+    assert "recursive" in result["failed"][0]["error"]
+    sftp.rmdir.assert_not_called()
+
+
 def test_local_symlink_cannot_escape_root(tmp_path, monkeypatch):
     from ssh_mcp.security import validate_local_path
 
@@ -258,7 +310,8 @@ async def test_remote_copy_rejects_destination_shell_syntax(context, target_path
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backup_exit", [0, 1])
-async def test_background_deletion_backs_up_before_launch(context, backup_exit):
+async def test_background_deletion_backs_up_before_launch(context, backup_exit, monkeypatch):
+    monkeypatch.setenv("SSH_FORBID_RM_COMMANDS", "false")
     session = context.session_manager.get_session.return_value
     session.execute_command.return_value = {
         "exit_code": backup_exit, "stdout": "", "stderr": "backup failed" if backup_exit else ""
