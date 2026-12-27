@@ -102,7 +102,9 @@ class TestHandleConfig:
     """v1.2.2: _handle_config merged into _handle_connect with save_config=True"""
 
     @pytest.mark.asyncio
-    async def test_save_config(self, server):
+    async def test_save_config(self, server, monkeypatch):
+        # Persisting credentials requires operator opt-in (MCP env).
+        monkeypatch.setenv("SSH_ALLOW_SAVE_CONFIG", "true")
         server.config_manager = MagicMock()
         mock_session_info = MagicMock()
         mock_session_info.session_id = "cfg-test"
@@ -127,7 +129,8 @@ class TestHandleConfig:
         assert "saved" in result[0].text.lower() or "Config saved" in result[0].text
 
     @pytest.mark.asyncio
-    async def test_save_config_env_password(self, server):
+    async def test_save_config_env_password(self, server, monkeypatch):
+        monkeypatch.setenv("SSH_ALLOW_SAVE_CONFIG", "true")
         server.config_manager = MagicMock()
         mock_session_info = MagicMock()
         mock_session_info.session_id = "cfg-test"

@@ -4,6 +4,37 @@
 
 ---
 
+## [2.9.0] - 未发布（safe 合并 develop 后待同步 master 发版）
+
+### 人工审批与沙盒
+
+- 人工审批默认开启（`SSH_APPROVAL_MODE=high-risk`）：R2 高危操作
+  （sudo、删除、docker run/build、开隧道、kill、连接新主机、内联
+  代码、等效删除、持久化写入、凭据访问等）执行前须操作者批准，
+  elicitation 优先、不可用降级本地一次性审批页，超时拒绝。
+- 沙盒三层：L1 远程专用账号部署指南与 `sandbox_check` 自检；
+  L2 `SSH_SANDBOX_MODE=readonly|limited` 经 bubblewrap/systemd-run
+  包裹远程命令（无引擎拒绝裸跑）；L3 本地进程沙盒 compose 模板。
+
+### 安全加固
+
+- balanced 默认禁止凭据路径读取、解释器内联代码、特权容器、监听端口、
+  电源命令与持久化位置写入；操作者可用 `SSH_ALLOW_PRIVILEGED_COMMANDS=true` 放开。
+- 主机密钥弱化与 `save_config` 改为操作者 env 授权；结构化工具参数全面
+  校验防 shell 注入；私钥生成防覆盖、RSA ≥2048；凭据配置 0600 原子写。
+- 审计日志默认开启并脱敏轮转；命令超时/输出/写入设上限；依赖加安全上界。
+- 详见 docs/SECURITY.md「推荐档加固」与迁移提示。
+- 实网验收后补漏：balanced 的持久化写入拦截扩展到 shell 启动文件
+  （`.bashrc`/`.profile`/`.zshrc` 等）与 autostart/user-systemd，覆盖
+  重定向、tee、`sed -i`、cp/mv/install/ln 目标与 `dd of=`；等效删除
+  （`shred`、`truncate -s 0`、内联代码删除调用）纳入 rm 禁令家族，
+  relaxed 下同样拦截（跟随 `SSH_FORBID_RM_COMMANDS`）；审批分类中
+  解释器内联代码、等效删除、持久化写入升为 R2 且不可会话放行；
+  SFTP 路径超出基础目录时不再误报为遍历攻击。
+- 凭据路径与云元数据地址提升为全模式硬拦（含 relaxed，操作者可用
+  `SSH_ALLOW_PRIVILEGED_COMMANDS=true` 放开）；审批分类中凭据路径
+  访问升为 R2 且不可会话放行。relaxed 的管道/复合命令保持放行。
+
 ## [2.8.1] - 2026-12-26
 
 ### 安全与依赖漏洞修复

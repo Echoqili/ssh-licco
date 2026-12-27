@@ -30,6 +30,8 @@ async def handle_file_transfer(ctx: HandlerContext, args: dict) -> list[TextCont
     local_path = args.get("local_path", "")
     remote_path = args.get("remote_path", "")
     content = args.get("content", "")
+    if isinstance(content, str) and len(content) > 5_000_000:
+        return [TextContent(type="text", text="Content too large (max 5,000,000 characters)")]
 
     if remote_path:
         safe, err = _validate_remote_path(remote_path, operation=direction)
@@ -60,6 +62,8 @@ async def handle_file_transfer(ctx: HandlerContext, args: dict) -> list[TextCont
             raw_paths = [raw_paths]
         if not isinstance(raw_paths, list):
             return [TextContent(type="text", text="remote_paths must be an array of strings")]
+        if len(raw_paths) > 100:
+            return [TextContent(type="text", text="Too many paths (max 100 per delete request)")]
 
         paths: list[str] = []
         for p in ([remote_path] if remote_path else []) + raw_paths:

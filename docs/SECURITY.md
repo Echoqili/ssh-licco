@@ -70,3 +70,67 @@ MCP Market 的评分依据和刷新时间由平台控制；本地测试通过不
 
 请勿在公开 Issue 中提交密码、私钥或可攻击真实主机的细节。
 优先使用仓库的 GitHub 私密漏洞报告入口（若已启用），否则先联系维护者确认私密沟通方式。
+
+## 推荐档加固（safe 分支）
+
+以下能力在 `strict` / `balanced` 下默认禁止，只有操作者在 MCP 启动配置的
+`env` 中显式设置 `SSH_ALLOW_PRIVILEGED_COMMANDS=true` 才能放开；调用方
+（AI）无法通过工具参数自行开启：
+
+- 读取凭据路径（`.ssh/`、`id_rsa`/`id_ed25519` 等私钥、`authorized_keys`、
+  `.aws/credentials`、`.gnupg/`、`/etc/shadow`）与云元数据地址
+  （`169.254.169.254` 等）
+- 解释器内联代码（`python -c`、`node -e`、`ruby -e`、`php -r`）；
+  `bash -c` 的内层命令会按同一策略递归校验
+- `docker run/create/exec` 的 `--privileged`、`--cap-add SYS_ADMIN/ALL`、
+  host 命名空间、`--device`、挂载 `/`、`/etc`、`/root` 等敏感目录或
+  `docker.sock`
+- `nc` 监听/执行模式、`find -exec`、awk `system()`、sed `e` 命令、
+  tar 命令执行选项、`git -c` 配置注入
+- `reboot` / `shutdown` / `poweroff` / `eval` / `xargs`（balanced 白名单已移除，
+  `relaxed` 仍可用）、`systemctl stop sshd`、`kill` PID 0/1
+- 重定向或 `tee` 写入 `.ssh`、cron、sudoers、systemd 等持久化位置；
+  shell 启动文件（`.bashrc`、`.bash_profile`、`.profile`、`.zshrc` 等）
+  与 `.config/autostart`、`.config/systemd` 同样受保护，`sed -i`、
+  cp/mv/install/ln 的目标与 `dd of=` 也按同一名单校验（读出备份不受影响）
+- 等效删除与 rm 同等对待：`SSH_FORBID_RM_COMMANDS=true`（默认）时，
+  `shred`、`truncate -s 0`、解释器内联代码中的删除调用
+  （`os.remove`、`shutil.rmtree` 等）在所有安全级别（含 relaxed）
+  都被拦截；确需放开时由操作者设置 `SSH_FORBID_RM_COMMANDS=false`
+- 审批分类：解释器内联代码、等效删除、持久化位置写入均为 R2，
+  逐次审批、不可会话放行（relaxed 下策略不拦时由审批兜底）
+- 凭据路径（`.ssh/`、私钥、`authorized_keys`、`.aws/credentials`、
+  `.gnupg/`、`/etc/shadow`）与云元数据地址在所有安全级别（含
+  relaxed）硬拦，与 rm 禁令同级；操作者设置
+  `SSH_ALLOW_PRIVILEGED_COMMANDS=true` 才能放开，审批分类中同为
+  R2 兜底。relaxed 的管道、`;`、`$()` 等复合命令仍放行
+
+其他变更：
+
+- `accept_new_host_key=true` 或 `strict_host_key_checking=false` 需要操作者
+  设置 `SSH_ALLOW_ACCEPT_NEW_HOST_KEY=true`；`save_config=true` 需要
+  `SSH_ALLOW_SAVE_CONFIG=true`（会明文保存密码）。否则直接拒绝并说明原因。
+- 结构化工具参数（docker 镜像名/`tail`、process `task_id`/pid/信号、
+  隧道端口与主机、session 行数）全部校验后再拼命令，杜绝 shell 注入绕过。
+- 生成私钥：RSA 至少 2048 位；保存时拒绝覆盖已有文件与
+  `authorized_keys`/`config`/`known_hosts`，私钥以 0600 独占创建。
+- 含密码的配置文件原子写入且权限 0600。
+- 审计日志默认开启（`~/.ssh-licco/audit.log`，`SSH_AUDIT_LOG_PATH=off`
+  可关闭），命令与详情中的密码/token/私钥自动脱敏，文件 0600 并轮转。
+- 命令超时上限 3600 秒，stdout/stderr 各截断于 5 MB，文件写入内容与
+  批量删除路径数设上限，防止资源耗尽。
+- 核心依赖加安全上界，并显式声明直接依赖 `cryptography`。
+
+迁移提示：升级后若某条命令被拦，先看报错中的环境变量名；确属操作者
+意图时，在 MCP 配置 `env` 中设置对应开关并重启服务，不要改用
+`relaxed` 绕过全部策略。
+
+## 人工审批（默认开启）
+
+高危操作（R2：sudo、删除、docker run/build、开隧道、kill、连接新主机、
+保存私钥等）执行前需要操作者批准：优先通过 MCP elicitation 弹窗，
+客户端不支持时降级为本地一次性审批页（自动打开浏览器，URL 只出现在
+服务端 stderr，绝不返回给调用方）；超时或拒绝则不执行。
+`SSH_APPROVAL_MODE=off|high-risk|all-writes`（默认 `high-risk`），
+`SSH_APPROVAL_TIMEOUT` 默认 120 秒。批准/拒绝全部进审计日志。
+调用方传入的 `confirm_dangerous` 不构成授权。

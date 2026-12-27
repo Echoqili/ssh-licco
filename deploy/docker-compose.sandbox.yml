@@ -1,0 +1,26 @@
+# L3 local-process sandbox template. Adjust paths/hosts before use.
+# The MCP server runs with a read-only root filesystem, only the config
+# and audit directories writable, and a single key file mounted read-only
+# (never the whole ~/.ssh directory).
+services:
+  ssh-licco:
+    image: python:3.12-slim
+    command: >
+      sh -c "pip install --no-cache-dir ssh-licco && exec ssh-licco"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SSH_SECURITY_LEVEL: balanced
+      SSH_APPROVAL_MODE: high-risk
+      SSH_AUDIT_LOG_PATH: /data/audit.log
+      # SSH_HOST / SSH_USER / SSH_PASSWORD or key auth as needed
+    volumes:
+      - ./config:/data:rw
+      # - ~/.ssh/id_ed25519:/keys/id_ed25519:ro
+    stdin_open: true
+    tty: false

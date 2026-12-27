@@ -26,7 +26,11 @@ async def handle_session(ctx: HandlerContext, args: dict) -> list[TextContent]:
         ]
     command = args.get("command", "")
     session_type = args.get("session_type", "screen")
+    if session_type not in ("screen", "tmux"):
+        return [TextContent(type="text", text=f"Invalid session_type: {session_type}")]
     lines = args.get("lines", 50)
+    if isinstance(lines, bool) or not isinstance(lines, int) or not 1 <= lines <= 10000:
+        return [TextContent(type="text", text="Invalid lines: expected integer 1..10000")]
 
     if not session_id:
         return [TextContent(type="text", text="Error: session_id is required")]
