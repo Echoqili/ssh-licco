@@ -1,6 +1,6 @@
 # 设计：人工审批（HITL）与沙盒
 
-状态：人工审批已实现（P1+P2）；沙盒未实现。目标分支：`safe`。
+状态：人工审批（P1+P2）与沙盒（P3+P4）已实现。目标分支：`safe`。
 基线：推荐档加固后自评 84/100（见 docs/SECURITY.md「推荐档加固」）。
 预期：人工审批 +4~5 分，沙盒三层 +3 分左右，合计约 92 分。
 
@@ -132,5 +132,5 @@ allowlist/关键字/能力检查，新增 `classify_risk()` 返回级别与原�
 
 1. ~~审批默认模式~~ 已定：默认开（`high-risk`）。
 2. ~~elicitation 降级~~ 已定：本地审批页。
-3. sandbox_check 做成独立工具，还是挂在现有工具的 action 下？
-4. L2 沙盒用 systemd-run 还是 bubblewrap 作为首选实现？
+3. ~~sandbox_check 形态~~ 已定：`ssh_process` 的 `action=sandbox_check`。
+4. ~~L2 引擎~~ 已定：auto（优先 bwrap，降级 systemd-run，都没有则拒绝）。

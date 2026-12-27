@@ -139,7 +139,7 @@ def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
         return 1, [f"session {action}"], f"session:{action}"
 
     if tool == "ssh_process":
-        if action in {"status", "list", "tunnel_list", "tunnel_close"}:
+        if action in {"status", "list", "tunnel_list", "tunnel_close", "sandbox_check"}:
             return 0, [], f"process:{action}"
         return 2, [f"process {action or 'unknown'}"], f"process:{action or 'unknown'}"
 

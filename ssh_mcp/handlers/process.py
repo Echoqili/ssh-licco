@@ -26,6 +26,23 @@ async def handle_process(ctx: HandlerContext, args: dict) -> list[TextContent]:
             )
         ]
 
+    if action == "sandbox_check":
+        # L1 account sandbox self-check: fixed read-only probe, no caller
+        # input interpolated. Reports a score and remediation hints.
+        import json as _json
+
+        from ..sandbox import SANDBOX_CHECK_COMMAND, parse_sandbox_check
+
+        session = await ctx.session_manager.get_session(session_id)
+        if not session:
+            return [TextContent(type="text", text=f"Session not found: {session_id}")]
+        result = await session.execute_command(SANDBOX_CHECK_COMMAND, timeout=30)
+        report = parse_sandbox_check(result.get("stdout", ""))
+        return [TextContent(
+            type="text",
+            text="Sandbox check: " + _json.dumps(report, ensure_ascii=False, indent=2),
+        )]
+
     if action == "start":
         command = args.get("command", "")
         if not command:

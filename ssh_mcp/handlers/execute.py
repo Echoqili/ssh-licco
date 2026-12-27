@@ -154,6 +154,19 @@ Current security level: {os.getenv("SSH_SECURITY_LEVEL", "balanced")}""",
         else:
             ctx.logger.warning(f"User chose to delete without backup: {command}")
 
+    # L2 command sandbox (operator env SSH_SANDBOX_MODE). Sandbox and
+    # sudo/background are mutually exclusive: fail clearly, never silently
+    # run unsandboxed.
+    from ..sandbox import sandbox_mode, wrap_command
+
+    _sandbox = sandbox_mode()
+    if _sandbox != "off" and (background or args.get("use_sudo")):
+        return [TextContent(type="text", text=(
+            f"Sandbox mode '{_sandbox}' does not allow sudo or background "
+            "execution. Disable SSH_SANDBOX_MODE or run in foreground "
+            "without sudo."
+        ))]
+
     if background:
         ctx.logger.info(
             f"[execute] background mode chosen for session={session_id} timeout={timeout}s"
@@ -187,6 +200,9 @@ Current security level: {os.getenv("SSH_SECURITY_LEVEL", "balanced")}""",
         command = f"sudo -S -p '' bash -c {shlex.quote(command)}"
         stdin_data = sudo_pwd + "\n"
         get_pty = True
+
+    if _sandbox != "off":
+        command = wrap_command(command, _sandbox)
 
     ctx.logger.info(
         f"[execute] invoking session.execute_command for session={session_id} "
