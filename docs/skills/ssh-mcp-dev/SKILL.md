@@ -59,8 +59,7 @@ ssh-mcp/
 │   ├── CONTRIBUTING.md
 │   └── skills/                # Skill documentation copies
 ├── pyproject.toml              # Package configuration
-├── sync_version.py            # Version sync script
-├── Dockerfile                 # Docker image build (multi-stage)
+├── sync_version.py            # Version sync script (syncs all version files)
 └── .trae/skills/              # Trae IDE skills
 ```
 
@@ -149,13 +148,14 @@ python -c "from ssh_mcp import __version__; print(__version__)"
 ## Version Management
 
 ```bash
-python sync_version.py 0.5.6
+python sync_version.py x.x.x
 ```
 
 ### Version Files (sync automatically)
-- `ssh_mcp/__init__.py` - Main version file
-- `pyproject.toml` - Auto-synced
-- `VERSION` - Backup
+- `ssh_mcp/__init__.py` - Main version file (source of truth)
+- `pyproject.toml` - PyPI package version
+- `VERSION` - Plain text backup
+- `package.json` - npm package version
 
 ### Release Process
 
@@ -165,10 +165,10 @@ python sync_version.py 0.5.6
 4. PyPI upload and public installation checks must pass before GitHub Release creation.
 5. For recovery, dispatch the current workflow with the existing tag; never move old tags.
 
-See [release and recovery instructions](../../RELEASING.md). Manual dispatch defaults to
+See [release and recovery instructions](../../../docs/RELEASING.md). Manual dispatch defaults to
 validation only. npm registry publication is not required.
 
-## MCP Tools (7 tools, consolidated from 17)
+## MCP Tools (9 tools)
 
 | Tool | Description |
 |------|-------------|
@@ -179,6 +179,8 @@ validation only. npm registry publication is not required.
 | `ssh_host` | Manage server configs: `action=list` (view all), `action=add` (register new), `action=remove` (delete). |
 | `ssh_docker` | Docker management: `action=ps` (list containers), `action=images` (list images), `action=build` (build image in background), `action=logs` (view container logs). |
 | `ssh_generate_key` | Generate SSH key pair (RSA/Ed25519). |
+| `ssh_session` | Persistent screen/tmux sessions for long-running interactive tasks (`create`/`send`/`capture`/`list`/`kill`); survive SSH disconnect. |
+| `ssh_process` | Background process & tunnel management (`start`/`stop`/`status`/`list`, `tunnel_open`/`tunnel_close`/`tunnel_list`). |
 
 ## Security Features
 
@@ -275,31 +277,6 @@ Default client type in `ConnectionConfig`: `asyncssh`
 | `clients/factory.py` | SSHClientFactory, ClientConfig, dynamic registration |
 | `clients/paramiko_client.py` | ParamikoClient implementation |
 
-## Docker Configuration
-
-### Build Docker Image
-
-```bash
-docker build -t ssh-licco:latest .
-docker build -t ssh-licco:0.5.5 .
-docker build --build-arg DOCKER_MIRRORS='["https://docker.mirrors.sjtug.sjtu.edu.cn"]' -t ssh-licco:latest .
-```
-
-### Run Docker Container
-
-```bash
-docker run -d \
-  -e SSH_HOST=192.168.1.100 \
-  -e SSH_USER=root \
-  -e SSH_PASSWORD=your_password \
-  -e SSH_SECURITY_LEVEL=balanced \
-  ssh-licco:latest
-```
-
-### Multi-stage Build
-1. **Builder stage**: Install dependencies in venv
-2. **Runtime stage**: Minimal runtime (~150MB)
-
 ## Common Issues
 
 ### Password Special Characters
@@ -357,15 +334,16 @@ Passwords with special characters work fine in JSON - no escaping needed.
 | `ssh_mcp/__main__.py` | `python -m ssh_mcp` entry point |
 | `config/hosts.json` | Saved SSH hosts |
 | `pyproject.toml` | Package config |
-| `Dockerfile` | Docker image build |
-| `sync_version.py` | Version sync script |
+| `sync_version.py` | Version sync script (syncs all version files) |
 
 ## Documentation Reference
 
 | Document | Purpose |
 |----------|---------|
-| `README.md` | Project overview, quick start, and full usage guide |
+| `README.md` | Project overview and quick start |
+| `docs/BEGINNER_GUIDE.md` | Step-by-step usage guide (install, config, troubleshooting, sandbox account) |
 | `docs/API_REFERENCE.md` | API documentation |
+| `docs/SECURITY.md` | Security model, levels and hardening |
 | `docs/CONTRIBUTING.md` | Contribution guidelines |
 
 ## Testing MCP Tools

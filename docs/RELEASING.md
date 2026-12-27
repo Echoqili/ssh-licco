@@ -9,7 +9,7 @@
 在独立分支修改代码并同步版本，例如：
 
 ```powershell
-python sync_version.py 2.8.1 --no-commit --no-tag
+python sync_version.py x.y.z --no-commit --no-tag
 python sync_version.py --check
 python -m pytest tests -q
 node --test tests/install.test.cjs
@@ -20,8 +20,8 @@ node --test tests/install.test.cjs
 ```powershell
 git switch master
 git pull --ff-only github master
-git tag -a v2.8.1 -m "Release 2.8.1"
-git push github v2.8.1
+git tag -a vX.Y.Z -m "Release X.Y.Z"
+git push github vX.Y.Z
 ```
 
 推送 `vX.Y.Z` 标签会开始正式发布。标签必须已经存在且与 VERSION 及其他版本源一致，
@@ -46,7 +46,7 @@ git push github v2.8.1
 或运行：
 
 ```powershell
-gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref master -f release_ref=v2.8.0 -F publish=false
+gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref master -f release_ref=vX.Y.Z -F publish=false
 ```
 
 此模式执行测试、构建、隔离安装和 PyPI 状态查询，并保存验证产物；不会上传 PyPI、
@@ -57,7 +57,7 @@ gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref master -f release_ref=v
 修复工作流后，使用最新 `master` 上的工作流处理原标签，不改原标签、不创建重复版本（如需同步发布到 MCP Registry / Marketplace，可追加 `-F publish_registry=true`）：
 
 ```powershell
-gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref master -f release_ref=v2.8.0 -F publish=true -F publish_registry=true
+gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref master -f release_ref=vX.Y.Z -F publish=true -F publish_registry=true
 ```
 
 工作流控制脚本来自所选工作流提交，产品代码来自原标签，因此即使老标签没有新的恢复脚本，
@@ -81,8 +81,8 @@ gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref master -f release_ref=v
 ## 用户安装
 
 ```powershell
-pip install --upgrade ssh-licco==2.8.1
-npm install -g https://github.com/Echoqili/ssh-licco/releases/download/v2.8.0/ssh-licco-2.8.0.tgz
+pip install --upgrade ssh-licco==X.Y.Z
+npm install -g https://github.com/Echoqili/ssh-licco/releases/download/vX.Y.Z/ssh-licco-X.Y.Z.tgz
 ```
 
 两个命令都是公开下载，不需要 npm 登录。用户可用 Release 中的 SHA256SUMS 校验附件。

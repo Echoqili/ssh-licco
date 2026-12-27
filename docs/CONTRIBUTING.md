@@ -122,7 +122,7 @@ pip install -r requirements-dev.txt
 ### 4. 运行测试
 
 ```bash
-# 运行所有测试（347 passed, 0 skipped）
+# 运行所有测试（v2.9.0：479 passed；1 条符号链接用例需 Windows 开发者模式/管理员权限）
 pytest tests/ -v
 
 # 运行特定测试
