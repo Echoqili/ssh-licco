@@ -56,6 +56,19 @@ def rm_commands_forbidden() -> bool:
     return raw not in {"0", "false", "no", "off"}
 
 
+def privileged_commands_allowed() -> bool:
+    """Operator opt-in (MCP env) for capabilities blocked by default in
+    strict/balanced mode: inline interpreter code, privileged containers,
+    listeners, power commands and credential-path access.
+
+    The MCP caller cannot set this; only the operator who launches the
+    server can, via SSH_ALLOW_PRIVILEGED_COMMANDS=true.
+    """
+    return os.getenv("SSH_ALLOW_PRIVILEGED_COMMANDS", "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
 def _contains_rm_command(command: str) -> bool:
     """判断命令中是否调用了 rm/rmdir/unlink（含 sudo、xargs、bash -c 等包装）。"""
     try:
@@ -189,10 +202,6 @@ class CommandValidator:
         "systemctl",
         "journalctl",
         "service",
-        "init",
-        "reboot",
-        "shutdown",
-        "poweroff",
         # 开发工具
         "git",
         "git-lfs",
@@ -274,10 +283,7 @@ class CommandValidator:
         "false",
         "test",
         "[",
-        "eval",
         # 安全工具
-        "chpasswd",
-        "passwd",
         "openssl",
         "gpg",
         "ssh-keygen",
@@ -337,7 +343,6 @@ class CommandValidator:
         # 包管理（补充）
         "snap",
         # 文本处理（补充）
-        "xargs",
     }
 
     # 扩展命令（仅在 relaxed 模式允许）
@@ -371,6 +376,10 @@ class CommandValidator:
         "getfacl",
         "chcon",
         "restorecon",
+        "eval",
+        "chpasswd",
+        "passwd",
+        "xargs",
         "iptables",
         "ip6tables",
         "firewalld",
@@ -456,7 +465,29 @@ class CommandValidator:
     ]
 
     # 危险关键字
-    DANGEROUS_KEYWORDS = ["passwd", "shadow", "/etc/shadow", "/root/.ssh"]
+    # Substrings that mark credential material or cloud-metadata endpoints.
+    # Checked in strict/balanced unless the operator opted in to privileged
+    # commands. Public keys are not exempted: .ssh access as a whole is
+    # treated as credential access (SFTP enforces the same rule).
+    DANGEROUS_KEYWORDS = [
+        "passwd",
+        "shadow",
+        "/etc/shadow",
+        "/etc/gshadow",
+        "/root/.ssh",
+        "/.ssh/",
+        ".aws/credentials",
+        ".gnupg/",
+        "id_rsa",
+        "id_ed25519",
+        "id_ecdsa",
+        "id_dsa",
+        "authorized_keys",
+        "169.254.169.254",
+        "169.254.170.2",
+        "metadata.google.internal",
+        "fd00:ec2::254",
+    ]
 
     # 多层安全确认配置
     MULTI_LAYER_CONFIRMATION_ENABLED = True  # 是否启用多层确认
@@ -634,7 +665,7 @@ class CommandValidator:
         """validate_command 内部使用的硬拦截短路检查。"""
         self.check_hard_block(command)
 
-    def validate_command(self, command: str) -> bool:
+    def validate_command(self, command: str, _depth: int = 0) -> bool:
         """
         验证命令是否安全
 
@@ -707,15 +738,140 @@ class CommandValidator:
         if len(command) > 4096:
             raise SecurityError("命令过长（最大 4096 字符）")
 
-        # 5. 检查特殊关键字
-        for keyword in self.DANGEROUS_KEYWORDS:
-            if keyword in command.lower():
-                raise SecurityError(
-                    f"命令包含受限关键字：'{keyword}'\n"
-                    f"这是为了保护系统安全，防止未授权访问敏感文件。"
-                )
+        # 5. 检查特殊关键字（凭据路径 / 云元数据），操作者显式放开时除外
+        if not privileged_commands_allowed():
+            lowered = command.lower()
+            for keyword in self.DANGEROUS_KEYWORDS:
+                if keyword in lowered:
+                    raise SecurityError(
+                        f"命令包含受限关键字：'{keyword}'\n"
+                        f"这是为了保护系统安全，防止未授权访问敏感文件。"
+                    )
+            self._check_privileged_capabilities(command, cmd_parts, _depth)
 
         return True
+
+    # -- privileged-capability checks (strict/balanced, operator opt-in) --
+    _SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "csh", "tcsh"}
+    _INLINE_CODE_FLAGS = {
+        "python": {"-c"}, "python3": {"-c"},
+        "node": {"-e", "--eval"}, "nodejs": {"-e", "--eval"},
+        "ruby": {"-e"}, "perl": {"-e", "-E"}, "php": {"-r"},
+    }
+    _SENSITIVE_WRITE_TARGETS = (
+        ".ssh", "authorized_keys", "/etc/cron", "/etc/sudoers",
+        "/etc/systemd", "/lib/systemd", "/usr/lib/systemd",
+        "/boot/", "/etc/shadow", "/etc/gshadow",
+    )
+
+    def _check_privileged_capabilities(self, command, cmd_parts, _depth):
+        base = cmd_parts[0].rsplit("/", 1)[-1]
+        args = cmd_parts[1:]
+        hint = (
+            "如确需使用，请由操作者在 MCP 配置中设置 "
+            "SSH_ALLOW_PRIVILEGED_COMMANDS=true 并重启服务。"
+        )
+
+        def block(what):
+            raise SecurityError(f"{what}默认被禁止。\n{hint}")
+
+        # Shell -c: validate the inner command with the same policy instead
+        # of letting it bypass the allowlist.
+        if base in self._SHELLS:
+            for i, arg in enumerate(args):
+                if arg.startswith("-") and "c" in arg[1:] and not arg.startswith("--"):
+                    if _depth >= 3:
+                        block("嵌套 shell 命令过深，")
+                    if i + 1 >= len(args):
+                        block("shell -c 缺少命令，")
+                    self.validate_command(args[i + 1], _depth=_depth + 1)
+                    break
+
+        # Interpreter inline code cannot be allowlist-checked.
+        flags = self._INLINE_CODE_FLAGS.get(base)
+        if flags and any(a in flags or any(a.startswith(f + "=") for f in flags) for a in args):
+            block(f"{base} 内联代码执行")
+
+        # find -exec/-ok runs an unchecked command; -delete is hard-blocked.
+        if base == "find" and any(a in {"-exec", "-execdir", "-ok", "-okdir"} for a in args):
+            block("find -exec/-ok")
+
+        # awk system()/getline and GNU sed e-command execute unchecked code.
+        if base in {"awk", "gawk", "mawk", "nawk"} and re.search(
+            r"\bsystem\s*\(|\bgetline\b", command
+        ):
+            block("awk system()/getline")
+        if base == "sed" and re.search(r"(?:^|[\s'\";])e\s+\S|s/[^/]*/[^/]*/[a-z]*e\b", command):
+            block("sed e 命令执行")
+
+        # tar/zip helpers that run a command during extraction.
+        if base in {"tar", "gtar"} and any(
+            a.startswith(("--checkpoint-action", "--to-command", "--use-compress-program"))
+            or a in {"-I", "--use-compress-program"}
+            for a in args
+        ):
+            block("tar 命令执行选项")
+        if base == "git" and any(a == "-c" or a.startswith("--config-env") for a in args):
+            block("git -c 配置注入")
+
+        # Docker container escape surface.
+        if base in {"docker", "podman"} and args and args[0] in {"run", "create", "exec"}:
+            joined = " ".join(args)
+            if "--privileged" in args:
+                block("docker --privileged")
+            if re.search(r"--cap-add[= ]+(SYS_ADMIN|ALL)\b", joined):
+                block("docker --cap-add SYS_ADMIN/ALL")
+            if re.search(r"--(net|network|pid|ipc|uts)[= ]+host\b", joined):
+                block("docker host 命名空间共享")
+            if "--device" in args or any(a.startswith("--device=") for a in args):
+                block("docker --device")
+            if "docker.sock" in joined:
+                block("挂载 docker.sock")
+            for a in args:
+                src = None
+                if a in {"-v", "--volume"}:
+                    idx = args.index(a)
+                    src = args[idx + 1].split(":")[0] if idx + 1 < len(args) else None
+                elif a.startswith(("-v", "--volume=", "--mount")):
+                    m = re.search(r"(?:source|src)=([^,]+)", a) or re.match(r"-v([^:]+):", a)
+                    src = m.group(1) if m else None
+                if src in {"/", "/etc", "/root", "/proc", "/sys", "/dev", "/boot"}:
+                    block(f"docker 挂载敏感目录 {src}")
+
+        # Network listeners / exec (reverse-shell shape).
+        if base in {"nc", "ncat", "netcat", "socat"} and any(
+            a in {"-l", "-e", "-c", "--listen", "--exec", "--sh-exec"}
+            or a.startswith(("--listen=", "--exec="))
+            for a in args
+        ):
+            block(f"{base} 监听/执行模式")
+
+        # Power and SSH-service control via systemctl/service.
+        if base == "systemctl" and args:
+            sub = next((a for a in args if not a.startswith("-")), "")
+            if sub in {"reboot", "poweroff", "halt", "kexec"}:
+                block(f"systemctl {sub}")
+            if sub in {"stop", "disable", "mask", "kill"} and any(
+                u in {"ssh", "sshd", "ssh.service", "sshd.service"} for u in args
+            ):
+                block("停止/禁用 SSH 服务")
+        if base == "service" and len(args) >= 2 and args[0] in {"ssh", "sshd"} \
+                and args[1] in {"stop", "restart"}:
+            block("停止/重启 SSH 服务")
+
+        # kill pid 0/1 (process group / init).
+        if base in {"kill", "pkill", "killall"} and re.search(r"\s[01](?:\s|$)", command):
+            block("kill PID 0/1")
+
+        # Redirect / tee into persistence or credential locations.
+        for m in re.finditer(r">>?\s*([^\s;|&]+)", command):
+            target = m.group(1).strip("'\"")
+            if any(t in target for t in self._SENSITIVE_WRITE_TARGETS):
+                block(f"重定向写入敏感路径 {target}")
+        if base == "tee":
+            for a in args:
+                if any(t in a for t in self._SENSITIVE_WRITE_TARGETS):
+                    block(f"tee 写入敏感路径 {a}")
 
     def _find_similar_commands(self, cmd: str) -> list:
         """查找相似的允许命令（用于友好提示）"""

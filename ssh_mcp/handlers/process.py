@@ -43,13 +43,22 @@ async def handle_process(ctx: HandlerContext, args: dict) -> list[TextContent]:
         }
         return await execute_background(ctx, session_id, command, bg_args, 30)
 
+    # task_id is interpolated into a remote path; keep it to the shape the
+    # background launcher generates (uuid hex) plus -/_ for compatibility.
+    def _valid_task_id(value) -> bool:
+        return isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value))
+
     if action == "stop":
         pid = args.get("pid", "")
         task_id = args.get("task_id", "")
-        signal = args.get("signal", "TERM") or "TERM"
-        # 信号名只允许大写字母+数字
-        if not re.match(r"^[A-Z0-9]+$", signal):
+        signal = str(args.get("signal", "TERM") or "TERM").upper()
+        if signal not in {
+            "TERM", "KILL", "INT", "HUP", "QUIT", "USR1", "USR2",
+            "STOP", "CONT", "PIPE", "ALRM",
+        } and not (signal.isdigit() and 1 <= int(signal) <= 31):
             return [TextContent(type="text", text=f"Invalid signal: {signal}")]
+        if task_id and not _valid_task_id(task_id):
+            return [TextContent(type="text", text=f"Invalid task_id: {task_id}")]
 
         if not pid and task_id:
             pid_file = f"/tmp/task_{task_id}.pid"
@@ -62,8 +71,8 @@ async def handle_process(ctx: HandlerContext, args: dict) -> list[TextContent]:
 
         if not pid:
             return [TextContent(type="text", text="stop requires pid or task_id")]
-        if not re.match(r"^[0-9]+$", str(pid)):
-            return [TextContent(type="text", text=f"Invalid pid: {pid}")]
+        if not re.fullmatch(r"[0-9]+", str(pid)) or int(pid) <= 1:
+            return [TextContent(type="text", text=f"Invalid pid: {pid} (must be > 1)")]
 
         cmd = f"kill -{signal} {pid}"
         result = await ctx.session_manager.execute_command(session_id, cmd, timeout=10)
@@ -77,6 +86,8 @@ async def handle_process(ctx: HandlerContext, args: dict) -> list[TextContent]:
     if action == "status":
         pid = args.get("pid", "")
         task_id = args.get("task_id", "")
+        if task_id and not _valid_task_id(task_id):
+            return [TextContent(type="text", text=f"Invalid task_id: {task_id}")]
         if not pid and task_id:
             pid_file = f"/tmp/task_{task_id}.pid"
             r = await ctx.session_manager.execute_command(
@@ -85,8 +96,8 @@ async def handle_process(ctx: HandlerContext, args: dict) -> list[TextContent]:
             pid = (r.get("stdout") or "").strip()
         if not pid:
             return [TextContent(type="text", text="status requires pid or task_id")]
-        if not re.match(r"^[0-9]+$", str(pid)):
-            return [TextContent(type="text", text=f"Invalid pid: {pid}")]
+        if not re.fullmatch(r"[0-9]+", str(pid)) or int(pid) <= 1:
+            return [TextContent(type="text", text=f"Invalid pid: {pid} (must be > 1)")]
 
         cmd = f"ps -p {pid} -o pid,ppid,stat,etime,cmd --no-headers 2>/dev/null"
         result = await ctx.session_manager.execute_command(session_id, cmd, timeout=10)
@@ -153,6 +164,15 @@ async def handle_process(ctx: HandlerContext, args: dict) -> list[TextContent]:
                     type="text", text="tunnel_open requires local_port, remote_host, remote_port"
                 )
             ]
+        def _valid_port(v) -> bool:
+            return isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 65535
+
+        if not _valid_port(local_port) or not _valid_port(remote_port):
+            return [TextContent(type="text", text="Invalid port: expected integer 1..65535")]
+        if not isinstance(remote_host, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._:-]*", remote_host
+        ):
+            return [TextContent(type="text", text=f"Invalid remote_host: {remote_host}")]
         if local_port in ctx.tunnels:
             return [
                 TextContent(type="text", text=f"Tunnel on local port {local_port} already exists")

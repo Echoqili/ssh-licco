@@ -19,12 +19,13 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "mcp>=2.2.0",
+    "mcp>=2.2.0,<3.0",
     "anyio>=4.8,<5.0",
-    "asyncssh>=2.17.0",
-    "paramiko>=3.4.0",
-    "pydantic>=2.10.0",
-    "pydantic-settings>=2.6.0",
+    "asyncssh>=2.17.0,<3.0",
+    "cryptography>=42.0,<52.0",
+    "paramiko>=3.4.0,<6.0",
+    "pydantic>=2.10.0,<3.0",
+    "pydantic-settings>=2.6.0,<3.0",
 ]
 [project.urls]
 Homepage = "https://github.com/Echoqili/ssh-licco"

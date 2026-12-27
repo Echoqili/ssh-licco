@@ -158,11 +158,33 @@ class KeyManager:
         )
 
     def save_key(self, key_pair: SSHKeyPair, private_key_path: Path) -> None:
+        """Save a key pair without ever overwriting an existing file.
+
+        The private key is created with O_EXCL and mode 0600 from the
+        start (no window where it exists with default permissions), and
+        well-known SSH config filenames are refused so a generated key
+        cannot clobber authorized_keys/config/known_hosts.
+        """
+        if private_key_path.name.lower() in {
+            "authorized_keys", "config", "known_hosts", "known_hosts2",
+        }:
+            raise ValueError(f"refusing to overwrite SSH config file: {private_key_path.name}")
         private_key_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(private_key_path, "w") as f:
-            f.write(key_pair.private_key)
-        os.chmod(private_key_path, 0o600)
+        fd = os.open(
+            private_key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(key_pair.private_key)
+        except BaseException:
+            private_key_path.unlink(missing_ok=True)
+            raise
+        try:
+            os.chmod(private_key_path, 0o600)
+        except OSError:
+            pass  # Windows ACLs: best effort
 
         public_key_path = private_key_path.with_suffix(".pub")
-        with open(public_key_path, "w") as f:
+        fd = os.open(public_key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(key_pair.public_key)

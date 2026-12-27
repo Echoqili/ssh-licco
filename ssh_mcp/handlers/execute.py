@@ -32,6 +32,9 @@ async def handle_execute(ctx: HandlerContext, args: dict) -> list[TextContent]:
     """Handle ssh_execute, background tasks, execute-wait, and task-status."""
     command = args["command"]
     timeout = args.get("timeout", 120)  # 默认 120s，避免 docker pull/pg_basebackup 等长任务超时
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        return [TextContent(type="text", text="Invalid timeout: expected seconds (number)")]
+    timeout = max(1, min(int(timeout), 3600))
     background = args.get("background", None)
 
     # Resolve session via session_id / name / host / env fallback
@@ -234,6 +237,17 @@ async def execute_background(
     log_file = args.get("log_file", "/tmp/background_task.log")
     wait = args.get("wait", False)
     wait_timeout = args.get("wait_timeout", 60)
+    if isinstance(wait_timeout, bool) or not isinstance(wait_timeout, (int, float)):
+        return [TextContent(type="text", text="Invalid wait_timeout: expected seconds (number)")]
+    wait_timeout = max(0, min(int(wait_timeout), 3600))
+    # Background workdir/log must not point into credential/system paths:
+    # the wrapper writes the log file with the remote account's rights.
+    from ..remote_paths import _validate_remote_path
+
+    for _label, _path in (("workdir", workdir), ("log_file", log_file)):
+        _safe, _err = _validate_remote_path(str(_path), operation="write")
+        if not _safe:
+            return [TextContent(type="text", text=f"Path not allowed ({_label}): {_err}")]
     session_type = args.get("session_type", "nohup")  # "nohup" | "screen" | "tmux"
 
     # Validate the base command

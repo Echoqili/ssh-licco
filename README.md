@@ -435,7 +435,10 @@ AI：调用 ssh_file_transfer(direction="delete", remote_paths=[...], recursive=
 |  | `SSH_BASE_DIR` | `/home` | Unix 远程 SFTP 路径校验基目录 |
 |  | `SSH_LOCAL_BASE_DIR` | 当前工作目录 | 本地文件上传源与下载目标的允许目录 |
 |  | `SSH_EXTRA_ALLOWED_COMMANDS` | (空) | 额外允许的命令（逗号分隔） |
-|  | `SSH_AUDIT_LOG_PATH` | (空) | 审计日志文件路径 |
+|  | `SSH_AUDIT_LOG_PATH` | `~/.ssh-licco/audit.log` | 审计日志路径（脱敏、0600、轮转）；设 `off` 关闭 |
+|  | `SSH_ALLOW_PRIVILEGED_COMMANDS` | `false` | 操作者放开内联代码/特权容器/凭据路径等默认禁止能力 |
+|  | `SSH_ALLOW_ACCEPT_NEW_HOST_KEY` | `false` | 操作者允许调用方弱化主机密钥校验 |
+|  | `SSH_ALLOW_SAVE_CONFIG` | `false` | 操作者允许 `save_config` 明文保存密码到本地配置 |
 | **删除策略** | `SSH_FORBID_RM_COMMANDS` | `true` | 全局禁止 `rm`/`rmdir`/`unlink`/`find -delete`（含 sudo、xargs、bash -c 包装），与安全级别和确认参数无关 |
 | **限流** | `SSH_RATE_LIMIT` | `true` | 限流总开关（bool） |
 |  | `SSH_RATE_LIMIT_MAX` | `30` | 限流次数上限 |

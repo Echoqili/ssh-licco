@@ -153,8 +153,19 @@ class SSHMCPServer:
         self._env_config = self._load_env_config()
         self._logger = logger
         import os
-        audit_path = os.getenv("SSH_AUDIT_LOG_PATH")
-        self._audit = get_audit_logger(audit_path) if audit_path else None
+        # Audit logging is on by default (redacted, rotated, 0600);
+        # SSH_AUDIT_LOG_PATH=off disables it, any other value relocates it.
+        audit_path = os.getenv(
+            "SSH_AUDIT_LOG_PATH", str(Path.home() / ".ssh-licco" / "audit.log")
+        )
+        if audit_path.strip().lower() in {"", "off", "none", "false", "0"}:
+            self._audit = None
+        else:
+            try:
+                self._audit = get_audit_logger(audit_path)
+            except OSError:
+                self._logger.warning("Audit log unavailable at %s", audit_path)
+                self._audit = None
 
         self._rate_limit_enabled = os.getenv("SSH_RATE_LIMIT", "true").lower() == "true"
         self._rate_limit_max = int(os.getenv("SSH_RATE_LIMIT_MAX", "30"))
