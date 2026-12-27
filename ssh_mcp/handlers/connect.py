@@ -13,10 +13,30 @@ from ..security import SecurityError, command_validator
 from .context import HandlerContext
 
 
+def _operator_opt_in(env_name: str) -> bool:
+    return os.getenv(env_name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 async def handle_connect(ctx: HandlerContext, args: dict) -> list[TextContent]:
     """Merge ssh_config + ssh_login + ssh_connect."""
     host_config = None
     save_config = args.get("save_config", False)
+
+    # Security-weakening options are operator decisions, not caller
+    # decisions: the MCP caller (an AI) must not be able to turn off host
+    # key verification or persist plaintext credentials on its own.
+    if save_config and not _operator_opt_in("SSH_ALLOW_SAVE_CONFIG"):
+        return [TextContent(type="text", text=(
+            "save_config is disabled: persisting credentials requires the "
+            "operator to set SSH_ALLOW_SAVE_CONFIG=true in the MCP env."
+        ))]
+    if (args.get("accept_new_host_key") or args.get("strict_host_key_checking") is False) \
+            and not _operator_opt_in("SSH_ALLOW_ACCEPT_NEW_HOST_KEY"):
+        return [TextContent(type="text", text=(
+            "Weakening host key verification is disabled: provision a trusted "
+            "known_hosts entry, or have the operator set "
+            "SSH_ALLOW_ACCEPT_NEW_HOST_KEY=true in the MCP env."
+        ))]
 
     # Coerce port to int (MCP clients may send it as string "22")
     port = args.get("port", 22)

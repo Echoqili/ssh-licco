@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +32,34 @@ class SSHHost(BaseModel):
 
 class ServerConfig(BaseModel):
     ssh_hosts: list[SSHHost] = []
+
+
+def _write_json_private(path: Path, data: dict) -> None:
+    """Atomically write JSON that may contain passwords, mode 0600.
+
+    Write to a temp file in the same directory, fsync, then replace, so a
+    crash cannot leave a truncated credential file and readers never see
+    a partially written one.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass  # Windows ACLs: best effort
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 class ConfigManager:
@@ -68,10 +98,7 @@ class ConfigManager:
         return None
 
     def save(self, config: SSHConfig) -> None:
-        # 保存到项目根目录配置
-        self.config_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.config_path, "w", encoding="utf-8") as f:
-            json.dump(config.model_dump(), f, indent=2)
+        _write_json_private(self.config_path, config.model_dump())
 
     @classmethod
     def get_default(cls) -> SSHConfig:
@@ -133,10 +160,7 @@ class ConfigManager:
             # Add new
             data.setdefault("ssh_hosts", []).append(host.model_dump())
 
-        # Save config
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(config_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        _write_json_private(config_path, data)
 
     def remove_host(self, name: str) -> bool:
         """Remove an SSH host from config/hosts.json by name"""
@@ -154,8 +178,7 @@ class ConfigManager:
             data["ssh_hosts"] = [h for h in data.get("ssh_hosts", []) if h.get("name") != name]
 
             if len(data["ssh_hosts"]) < original_count:
-                with open(config_path, "w", encoding="utf-8") as f:
-                    json.dump(data, f, indent=2, ensure_ascii=False)
+                _write_json_private(config_path, data)
                 return True
             return False
         except Exception:

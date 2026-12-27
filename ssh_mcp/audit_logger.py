@@ -2,10 +2,44 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
 from datetime import datetime
 from enum import Enum
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
+
+_SECRET_PATTERNS = [
+    # key=value / key: value for common secret names
+    (re.compile(r"(?i)\b(password|passwd|pwd|token|secret|api[_-]?key|passphrase|authorization)"
+                r"(\s*[:=]\s*)(\S+)"), r"\1\2***"),
+    # Bearer tokens
+    (re.compile(r"(?i)\bBearer\s+\S+"), "Bearer ***"),
+    # PEM private key blocks
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
+                re.DOTALL), "***PRIVATE KEY***"),
+    # sshpass -p <pw>, mysql -p<pw>
+    (re.compile(r"(\bsshpass\s+-p\s*)\S+"), r"\1***"),
+]
+
+
+def redact_secrets(value):
+    """Redact secret-looking substrings from strings/dicts/lists."""
+    if isinstance(value, str):
+        for pattern, repl in _SECRET_PATTERNS:
+            value = pattern.sub(repl, value)
+        return value
+    if isinstance(value, dict):
+        return {
+            k: ("***" if re.search(
+                r"(?i)password|passwd|token|secret|api[_-]?key|passphrase", str(k))
+                else redact_secrets(v))
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [redact_secrets(v) for v in value]
+    return value
 
 
 class AuditEventType(Enum):
@@ -69,7 +103,18 @@ class AuditLogger:
             self._logger.addHandler(console_handler)
 
             if self._audit_log_path:
-                file_handler = logging.FileHandler(self._audit_log_path, encoding="utf-8")
+                # Create with 0600 before the handler opens it (best effort
+                # on Windows), and rotate so the log cannot fill the disk.
+                try:
+                    fd = os.open(self._audit_log_path, os.O_WRONLY | os.O_CREAT, 0o600)
+                    os.close(fd)
+                    os.chmod(self._audit_log_path, 0o600)
+                except OSError:
+                    pass
+                file_handler = RotatingFileHandler(
+                    self._audit_log_path, maxBytes=10 * 1024 * 1024,
+                    backupCount=5, encoding="utf-8",
+                )
                 file_handler.setLevel(logging.DEBUG)
                 file_handler.setFormatter(formatter)
                 self._logger.addHandler(file_handler)
@@ -97,7 +142,7 @@ class AuditLogger:
             "action": action,
             "result": result,
             "session_id": session_id,
-            "details": details or {},
+            "details": redact_secrets(details or {}),
             **self._extra_fields,
         }
 
@@ -156,10 +201,10 @@ class AuditLogger:
             event_type=AuditEventType.COMMAND_EXECUTE,
             username=username,
             host=host,
-            action=f"Execute command: {command[:100]}",
+            action=f"Execute command: {redact_secrets(command[:100])}",
             result="success" if return_code == 0 else "failed",
             details={
-                "command": command,
+                "command": redact_secrets(command),
                 "return_code": return_code,
                 "stdout_length": stdout_length,
                 "stderr_length": stderr_length,

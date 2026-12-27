@@ -306,8 +306,17 @@ class SSHSession:
             }
 
         exit_code = stdout.channel.recv_exit_status()
-        stdout_data = stdout.read().decode("utf-8", errors="replace")
-        stderr_data = stderr.read().decode("utf-8", errors="replace")
+        # Bound memory: a remote command must not be able to exhaust the
+        # MCP process by emitting unbounded output.
+        _cap = 5_000_000
+        stdout_raw = stdout.read(_cap + 1)
+        stderr_raw = stderr.read(_cap + 1)
+        stdout_data = stdout_raw[:_cap].decode("utf-8", errors="replace")
+        stderr_data = stderr_raw[:_cap].decode("utf-8", errors="replace")
+        if len(stdout_raw) > _cap:
+            stdout_data += "\n[output truncated at 5,000,000 bytes]"
+        if len(stderr_raw) > _cap:
+            stderr_data += "\n[stderr truncated at 5,000,000 bytes]"
 
         return {
             "exit_code": exit_code,
