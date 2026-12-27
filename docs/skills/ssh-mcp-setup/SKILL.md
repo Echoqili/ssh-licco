@@ -319,8 +319,7 @@ ssh-copy-id user@server
       "env": {
         "SSH_HOST": "dev-server",
         "SSH_SECURITY_LEVEL": "relaxed",
-        "SSH_RATE_LIMIT": "false",
-        "SSH_EXTRA_ALLOWED_PATTERNS": "|,>,<,&,;"
+        "SSH_RATE_LIMIT": "false"
       }
     }
   }
@@ -391,8 +390,7 @@ node install.js
 ### Commands Blocked by Security
 1. Check `SSH_SECURITY_LEVEL` setting
 2. Add specific allowed commands: `SSH_EXTRA_ALLOWED_COMMANDS`
-3. Add allowed patterns: `SSH_EXTRA_ALLOWED_PATTERNS`
-4. Temporarily use relaxed mode for testing
+3. Temporarily use relaxed mode for testing
 
 ## Project Structure
 
@@ -400,7 +398,7 @@ node install.js
 ssh-mcp/
 ├── ssh_mcp/           # Source code
 │   ├── __init__.py   # Version info
-│   ├── server.py     # MCP server (17 tools)
+│   ├── server.py     # MCP server (9 tools)
 │   ├── security.py   # Multi-level security
 │   ├── audit_logger.py # Audit logging
 │   ├── connection_config.py # Pydantic config model

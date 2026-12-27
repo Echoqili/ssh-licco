@@ -168,7 +168,7 @@ python sync_version.py x.x.x
 See [release and recovery instructions](../../../docs/RELEASING.md). Manual dispatch defaults to
 validation only. npm registry publication is not required.
 
-## MCP Tools (7 tools, consolidated from 17)
+## MCP Tools (9 tools)
 
 | Tool | Description |
 |------|-------------|
@@ -179,6 +179,8 @@ validation only. npm registry publication is not required.
 | `ssh_host` | Manage server configs: `action=list` (view all), `action=add` (register new), `action=remove` (delete). |
 | `ssh_docker` | Docker management: `action=ps` (list containers), `action=images` (list images), `action=build` (build image in background), `action=logs` (view container logs). |
 | `ssh_generate_key` | Generate SSH key pair (RSA/Ed25519). |
+| `ssh_session` | Persistent screen/tmux sessions for long-running interactive tasks (`create`/`send`/`capture`/`list`/`kill`); survive SSH disconnect. |
+| `ssh_process` | Background process & tunnel management (`start`/`stop`/`status`/`list`, `tunnel_open`/`tunnel_close`/`tunnel_list`). |
 
 ## Security Features
 
@@ -339,8 +341,9 @@ Passwords with special characters work fine in JSON - no escaping needed.
 | Document | Purpose |
 |----------|---------|
 | `README.md` | Project overview and quick start |
-| `USAGE.md` | Detailed usage guide |
+| `docs/BEGINNER_GUIDE.md` | Step-by-step usage guide (install, config, troubleshooting, sandbox account) |
 | `docs/API_REFERENCE.md` | API documentation |
+| `docs/SECURITY.md` | Security model, levels and hardening |
 | `docs/CONTRIBUTING.md` | Contribution guidelines |
 
 ## Testing MCP Tools

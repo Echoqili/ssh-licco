@@ -528,5 +528,5 @@ git push github master
 
 **遵循规范的 Git 分支管理流程，让团队协作更高效！** 🚀
 
-*Last updated: 2026-03-14*  
+*Last updated: 2026-06-01*  
 *Version: 1.0*
