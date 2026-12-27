@@ -398,7 +398,7 @@ node install.js
 ssh-mcp/
 ├── ssh_mcp/           # Source code
 │   ├── __init__.py   # Version info
-│   ├── server.py     # MCP server (17 tools)
+│   ├── server.py     # MCP server (9 tools)
 │   ├── security.py   # Multi-level security
 │   ├── audit_logger.py # Audit logging
 │   ├── connection_config.py # Pydantic config model

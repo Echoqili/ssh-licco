@@ -637,11 +637,16 @@ ssh-licco 的核心依赖是：
 
 | 文档 | 描述 | 位置 |
 |------|------|------|
+| 🐣 新手指南 | 从零上手：安装、配置、排障、沙盒账号 | [docs/BEGINNER_GUIDE.md](docs/BEGINNER_GUIDE.md) |
 | 📖 配置速查 | 完整环境变量与默认值 | [完整环境变量速查](#-完整环境变量速查) |
 | 🔐 安全指南 | 安全配置详解 | [docs/SECURITY.md](docs/SECURITY.md) |
+| 🧱 三层沙盒部署 | L1 账号 / L2 命令 / L3 进程 | [docs/sandbox.md](docs/sandbox.md) |
+| 🛡️ 生产加固 | 四项必做加固与迁移说明 | [docs/SECURITY_HARDENING.md](docs/SECURITY_HARDENING.md) |
 | 📊 API 参考 | 完整 API 文档 | [docs/API_REFERENCE.md](docs/API_REFERENCE.md) |
-| 🎓 Skills | 开发、运维、安装指南 | [docs/skills/](docs/skills/) |
-| 📦 发布指南 | 版本发布流程 | [docs/skills/RELEASE_SKILL.md](docs/skills/RELEASE_SKILL.md) |
+| 🎓 Skills | 开发、运维、安装、排障指南 | [docs/skills/](docs/skills/) |
+| 📦 发布流程 | 版本发布与失败恢复 | [docs/RELEASING.md](docs/RELEASING.md) |
+| 🤝 贡献指南 | 开发环境与测试要求 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
+| 📐 OpenSpec 工作流 | 规格驱动开发约定 | [docs/OPENSPEC_GUIDE.md](docs/OPENSPEC_GUIDE.md) |
 
 ---
 
