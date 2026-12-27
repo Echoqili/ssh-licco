@@ -19,7 +19,7 @@ from mcp.types import (
     TextContent,
 )
 
-from .audit_logger import get_audit_logger
+from .audit_logger import AuditEventType, get_audit_logger
 from .config_manager import ConfigManager, SSHHost
 from .handlers import HANDLERS, schemas
 from .handlers.context import HandlerContext
@@ -250,6 +250,18 @@ class SSHMCPServer:
             )
 
         handler = HANDLERS.get(params.name)
+        if self._audit:
+            # Every tool call is audited (arguments redacted by the logger),
+            # not just connect/execute, so docker/process/host/key/tunnel
+            # actions leave a trail too.
+            self._audit.log(
+                event_type=AuditEventType.COMMAND_EXECUTE,
+                username="mcp-caller",
+                host="-",
+                action=f"tool_call:{params.name}",
+                result="started",
+                details={"arguments": params.arguments or {}},
+            )
         if handler is None:
             return CallToolResult(
                 content=[
