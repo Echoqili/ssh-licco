@@ -4,7 +4,19 @@
 
 ---
 
-## [Unreleased] - safe 分支推荐档安全加固
+## [2.9.0] - 未发布（safe 合并 develop 后待同步 master 发版）
+
+### 人工审批与沙盒
+
+- 人工审批默认开启（`SSH_APPROVAL_MODE=high-risk`）：R2 高危操作
+  （sudo、删除、docker run/build、开隧道、kill、连接新主机、内联
+  代码、等效删除、持久化写入、凭据访问等）执行前须操作者批准，
+  elicitation 优先、不可用降级本地一次性审批页，超时拒绝。
+- 沙盒三层：L1 远程专用账号部署指南与 `sandbox_check` 自检；
+  L2 `SSH_SANDBOX_MODE=readonly|limited` 经 bubblewrap/systemd-run
+  包裹远程命令（无引擎拒绝裸跑）；L3 本地进程沙盒 compose 模板。
+
+### 安全加固
 
 - balanced 默认禁止凭据路径读取、解释器内联代码、特权容器、监听端口、
   电源命令与持久化位置写入；操作者可用 `SSH_ALLOW_PRIVILEGED_COMMANDS=true` 放开。
