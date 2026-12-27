@@ -112,7 +112,7 @@ jobs:
         run: |
           python ../release-control/scripts/release_checks.py verify
           python -m venv "$RUNNER_TEMP/public-wheel"
-          "$RUNNER_TEMP/public-wheel/bin/python" -m pip install --index-url https://pypi.org/simple "ssh-licco==${RELEASE_TAG#v}"
+          for i in 1 2 3 4 5 6; do "$RUNNER_TEMP/public-wheel/bin/python" -m pip install --index-url https://pypi.org/simple "ssh-licco==${RELEASE_TAG#v}" && break; [ "$i" = 6 ] && exit 1; sleep 10; done
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/public-wheel/bin/python" "$GITHUB_WORKSPACE/release-control/scripts/release_checks.py" installed --source "$GITHUB_WORKSPACE/source"
       - name: Save verified release assets
