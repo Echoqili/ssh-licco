@@ -486,7 +486,7 @@ class CommandValidator:
 
     # 危险关键字
     # Substrings that mark credential material or cloud-metadata endpoints.
-    # Checked in strict/balanced unless the operator opted in to privileged
+    # Checked in every security level unless the operator opted in to privileged
     # commands. Public keys are not exempted: .ssh access as a whole is
     # treated as credential access (SFTP enforces the same rule).
     DANGEROUS_KEYWORDS = [
@@ -717,6 +717,20 @@ class CommandValidator:
 
         base_command = cmd_parts[0]
 
+        # 0.5 凭据路径 / 云元数据：所有安全级别（含 relaxed）硬拦，
+        # 与 rm 禁令同级——读私钥不属于"宽松"的范畴。操作者显式
+        # 设置 SSH_ALLOW_PRIVILEGED_COMMANDS=true 才能放开。
+        if not privileged_commands_allowed():
+            lowered = command.lower()
+            for keyword in self.DANGEROUS_KEYWORDS:
+                if keyword in lowered:
+                    raise SecurityError(
+                        f"命令包含受限关键字：'{keyword}'\n"
+                        f"这是为了保护系统安全，防止未授权访问敏感文件。\n"
+                        f"如确需使用，请由操作者在 MCP 配置中设置 "
+                        f"SSH_ALLOW_PRIVILEGED_COMMANDS=true 并重启服务。"
+                    )
+
         # 1. relaxed 模式：黑名单机制（不检查白名单，只阻止高危命令）
         if self.security_level == SecurityLevel.RELAXED:
             for regex in self._relaxed_blocked_regex:
@@ -759,15 +773,8 @@ class CommandValidator:
         if len(command) > 4096:
             raise SecurityError("命令过长（最大 4096 字符）")
 
-        # 5. 检查特殊关键字（凭据路径 / 云元数据），操作者显式放开时除外
+        # 5. 特权能力检查（凭据关键字已在第 0.5 步全模式检查）
         if not privileged_commands_allowed():
-            lowered = command.lower()
-            for keyword in self.DANGEROUS_KEYWORDS:
-                if keyword in lowered:
-                    raise SecurityError(
-                        f"命令包含受限关键字：'{keyword}'\n"
-                        f"这是为了保护系统安全，防止未授权访问敏感文件。"
-                    )
             self._check_privileged_capabilities(command, cmd_parts, _depth)
 
         return True

@@ -72,6 +72,18 @@ def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
             return 2, ["sudo execution"], "execute:sudo"
         if args.get("background"):
             return 2, ["background task"], "execute:background"
+        # Credential material / cloud metadata access is never read-only.
+        # The policy layer hard-blocks these in every security level;
+        # approval is the safety net if the operator opted in to
+        # privileged commands. Keep in sync with security.DANGEROUS_KEYWORDS.
+        credential_markers = (
+            "/etc/shadow", "/etc/gshadow", "/.ssh/", "id_rsa",
+            "id_ed25519", "id_ecdsa", "id_dsa", "authorized_keys",
+            ".aws/credentials", ".gnupg/", "169.254.169.254",
+            "169.254.170.2", "metadata.google.internal", "fd00:ec2::254",
+        )
+        if any(m in command for m in credential_markers):
+            return 2, ["credential path access"], "execute:credential-access"
         # Interpreter inline code is unchecked code execution, not a
         # read-only command, even though the interpreter itself is common.
         inline_flags = {
@@ -190,7 +202,7 @@ def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
 _NEVER_GRANT = {"execute:sudo", "execute:background", "file:delete",
                 "process:tunnel_open", "process:stop", "process:kill",
                 "execute:inline-code", "execute:delete-equivalent",
-                "execute:persistence-write"}
+                "execute:persistence-write", "execute:credential-access"}
 
 
 class ApprovalManager:

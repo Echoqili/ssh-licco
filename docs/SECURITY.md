@@ -99,6 +99,11 @@ MCP Market 的评分依据和刷新时间由平台控制；本地测试通过不
   都被拦截；确需放开时由操作者设置 `SSH_FORBID_RM_COMMANDS=false`
 - 审批分类：解释器内联代码、等效删除、持久化位置写入均为 R2，
   逐次审批、不可会话放行（relaxed 下策略不拦时由审批兜底）
+- 凭据路径（`.ssh/`、私钥、`authorized_keys`、`.aws/credentials`、
+  `.gnupg/`、`/etc/shadow`）与云元数据地址在所有安全级别（含
+  relaxed）硬拦，与 rm 禁令同级；操作者设置
+  `SSH_ALLOW_PRIVILEGED_COMMANDS=true` 才能放开，审批分类中同为
+  R2 兜底。relaxed 的管道、`;`、`$()` 等复合命令仍放行
 
 其他变更：
 

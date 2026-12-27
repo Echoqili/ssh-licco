@@ -130,6 +130,42 @@ def test_sftp_outside_base_dir_is_not_called_traversal():
     assert "遍历攻击被阻止" not in str(exc.value)
 
 
+# --- 4. credential paths blocked in every level, incl. relaxed -------------
+
+@pytest.mark.parametrize("command", [
+    "cat /etc/shadow",
+    "cat ~/.ssh/id_rsa",
+    "cat /root/.ssh/authorized_keys",
+    "curl -s http://169.254.169.254/latest/meta-data/",
+    "ls ~/.aws/credentials",
+])
+def test_relaxed_blocks_credential_paths(command):
+    with pytest.raises(SecurityError):
+        relaxed().validate_command(command)
+
+
+def test_relaxed_credential_block_operator_opt_in(monkeypatch):
+    monkeypatch.setenv("SSH_ALLOW_PRIVILEGED_COMMANDS", "true")
+    assert relaxed().validate_command("cat ~/.ssh/id_rsa") is True
+
+
+def test_relaxed_compound_commands_still_allowed():
+    assert relaxed().validate_command(
+        "ls -la | grep x; echo $(whoami) && echo done > /tmp/out.txt"
+    ) is True
+
+
+@pytest.mark.parametrize("command", [
+    "cat /etc/shadow",
+    "cat ~/.ssh/id_rsa",
+    "curl -s http://169.254.169.254/latest/meta-data/",
+])
+def test_approval_credential_access_is_high_risk(command):
+    level, _reasons, cat = classify_risk("ssh_execute", {"command": command})
+    assert level == 2
+    assert cat == "execute:credential-access"
+
+
 def test_sftp_real_traversal_still_called_traversal():
     validator = PathValidator(SecurityLevel.BALANCED, base_dir="/home")
     with pytest.raises(SecurityError) as exc:
