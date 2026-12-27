@@ -72,6 +72,46 @@ def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
             return 2, ["sudo execution"], "execute:sudo"
         if args.get("background"):
             return 2, ["background task"], "execute:background"
+        # Interpreter inline code is unchecked code execution, not a
+        # read-only command, even though the interpreter itself is common.
+        inline_flags = {
+            "python": {"-c"}, "python3": {"-c"},
+            "node": {"-e", "--eval"}, "nodejs": {"-e", "--eval"},
+            "ruby": {"-e"}, "perl": {"-e", "-E"}, "php": {"-r"},
+        }.get(base, set())
+        if inline_flags and any(
+            a in inline_flags or any(a.startswith(f + "=") for f in inline_flags)
+            for a in rest
+        ):
+            return 2, [f"{base} inline code execution"], "execute:inline-code"
+        # Equivalent-deletion tools (rm by another name).
+        if base in {"shred", "truncate"}:
+            return 2, [f"equivalent deletion: {base}"], "execute:delete-equivalent"
+        # Writes into persistence locations (shell rc, autostart, cron...).
+        # Keep this list in sync with security._SENSITIVE_WRITE_*; the
+        # policy layer hard-blocks these in strict/balanced, approval is
+        # the safety net for relaxed mode.
+        persistence = (
+            ".bashrc", ".bash_profile", ".bash_login", ".bash_aliases",
+            ".profile", ".zshrc", ".zprofile", ".zshenv", ".zlogin",
+            ".pam_environment", "authorized_keys", ".config/autostart",
+            ".config/systemd", "/etc/cron", "/var/spool/cron",
+            "/etc/sudoers", "/etc/systemd", "/etc/profile.d",
+        )
+        # Only the destination counts: copying ~/.bashrc *out* for backup
+        # is a read, copying *onto* it is persistence.
+        write_targets = re.findall(r">>?\s*([^\s;|&]+)", command)
+        if base == "tee" or (
+            base == "sed" and any(a.startswith("-i") for a in rest)
+        ):
+            write_targets += [a for a in rest if not a.startswith("-")]
+        elif base in {"cp", "mv", "install", "ln"}:
+            dests = [a for a in rest if not a.startswith("-")]
+            write_targets += dests[-1:]
+        elif base == "dd":
+            write_targets += [a[3:] for a in rest if a.startswith("of=")]
+        if any(p in t for t in write_targets for p in persistence):
+            return 2, ["write to persistence location"], "execute:persistence-write"
         if base in _HIGH_RISK_COMMANDS:
             # crontab -l and mount (list) are read-only.
             if base == "crontab" and "-l" in rest:
@@ -148,7 +188,9 @@ def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
 
 # Categories that may never be session-granted (always ask).
 _NEVER_GRANT = {"execute:sudo", "execute:background", "file:delete",
-                "process:tunnel_open", "process:stop", "process:kill"}
+                "process:tunnel_open", "process:stop", "process:kill",
+                "execute:inline-code", "execute:delete-equivalent",
+                "execute:persistence-write"}
 
 
 class ApprovalManager:

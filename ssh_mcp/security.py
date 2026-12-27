@@ -69,8 +69,24 @@ def privileged_commands_allowed() -> bool:
     }
 
 
+# 等效删除：不叫 rm，但效果相同。shred 覆写（-u 时删除）、
+# truncate -s 0 清空文件、解释器内联代码里的删除调用。
+_TRUNCATE_ZERO_RE = re.compile(
+    r"\btruncate\b[^;&|\n]*?(?:-s\s*0(?:\s|$)|--size[= ]0(?:\s|$))"
+)
+_INLINE_DELETE_RE = re.compile(
+    r"\b(?:os\.remove|os\.unlink|shutil\.rmtree|fs\.unlink|"
+    r"fs\.rmSync|fs\.rmdirSync)\b|\.unlink\s*\("
+)
+
+
 def _contains_rm_command(command: str) -> bool:
-    """判断命令中是否调用了 rm/rmdir/unlink（含 sudo、xargs、bash -c 等包装）。"""
+    """判断命令中是否调用了删除操作（含 sudo、xargs、bash -c 等包装）。
+
+    覆盖 rm/rmdir/unlink、find -delete，以及等效删除手段
+    shred、truncate -s 0、解释器内联代码中的删除调用——
+    否则 rm 禁令在 relaxed 模式下可被这些手段绕过。
+    """
     try:
         tokens = shlex.split(command)
     except ValueError:
@@ -79,11 +95,15 @@ def _contains_rm_command(command: str) -> bool:
     for token in tokens:
         # 引号包裹的完整子命令（如 bash -c "rm -rf /"）会作为单个 token 出现
         for part in re.split(r"[\s;&|()`'\"]+", token):
-            if part.rsplit("/", 1)[-1] in _RM_COMMAND_NAMES:
+            if part.rsplit("/", 1)[-1] in _RM_COMMAND_NAMES | {"shred"}:
                 return True
 
     # find ... -delete 不是 rm 命令，但属于同类删除操作
-    return bool(_FIND_DELETE_RE.search(command))
+    if _FIND_DELETE_RE.search(command):
+        return True
+    if _TRUNCATE_ZERO_RE.search(command):
+        return True
+    return bool(_INLINE_DELETE_RE.search(command))
 
 
 class CommandValidator:
@@ -653,7 +673,8 @@ class CommandValidator:
             raise SecurityError(
                 "删除命令已被全局禁用（category=rm_forbidden）。\n"
                 f"被阻止的命令：{command}\n"
-                "当前 SSH_FORBID_RM_COMMANDS=true，rm/rmdir/unlink 以及通过 "
+                "当前 SSH_FORBID_RM_COMMANDS=true，rm/rmdir/unlink、shred、"
+                "truncate -s 0、内联代码删除调用，以及通过 "
                 "sudo、xargs、bash -c 等方式包装的删除都会被拦截。\n"
                 "安全替代：推荐使用 ssh_file_transfer(direction='delete', remote_path=...) "
                 "（支持 remote_paths 批量删除与 recursive=true 递归删除）。\n"
@@ -762,7 +783,23 @@ class CommandValidator:
         ".ssh", "authorized_keys", "/etc/cron", "/etc/sudoers",
         "/etc/systemd", "/lib/systemd", "/usr/lib/systemd",
         "/boot/", "/etc/shadow", "/etc/gshadow",
+        "/var/spool/cron", "/etc/profile.d",
+        ".config/autostart", ".config/systemd",
     )
+    # Shell 启动文件：写入即持久化（下次登录自动执行）。
+    _SENSITIVE_WRITE_BASENAMES = {
+        ".bashrc", ".bash_profile", ".bash_login", ".bash_aliases",
+        ".profile", ".zshrc", ".zprofile", ".zshenv", ".zlogin",
+        ".pam_environment", "authorized_keys",
+    }
+
+    @classmethod
+    def _is_sensitive_write_target(cls, target: str) -> bool:
+        target = target.strip("'\"")
+        basename = target.rstrip("/").rsplit("/", 1)[-1]
+        if basename in cls._SENSITIVE_WRITE_BASENAMES:
+            return True
+        return any(t in target for t in cls._SENSITIVE_WRITE_TARGETS)
 
     def _check_privileged_capabilities(self, command, cmd_parts, _depth):
         base = cmd_parts[0].rsplit("/", 1)[-1]
@@ -866,12 +903,28 @@ class CommandValidator:
         # Redirect / tee into persistence or credential locations.
         for m in re.finditer(r">>?\s*([^\s;|&]+)", command):
             target = m.group(1).strip("'\"")
-            if any(t in target for t in self._SENSITIVE_WRITE_TARGETS):
+            if self._is_sensitive_write_target(target):
                 block(f"重定向写入敏感路径 {target}")
         if base == "tee":
             for a in args:
-                if any(t in a for t in self._SENSITIVE_WRITE_TARGETS):
+                if self._is_sensitive_write_target(a):
                     block(f"tee 写入敏感路径 {a}")
+
+        # In-place edit / copy / move / dd onto persistence locations.
+        if base == "sed" and any(
+            a.startswith("-i") or a.startswith("--in-place") for a in args
+        ):
+            for a in args:
+                if not a.startswith("-") and self._is_sensitive_write_target(a):
+                    block(f"sed -i 修改敏感路径 {a}")
+        if base in {"cp", "mv", "install", "ln"}:
+            dests = [a for a in args if not a.startswith("-")]
+            if dests and self._is_sensitive_write_target(dests[-1]):
+                block(f"{base} 写入敏感路径 {dests[-1]}")
+        if base == "dd":
+            for a in args:
+                if a.startswith("of=") and self._is_sensitive_write_target(a[3:]):
+                    block(f"dd 写入敏感路径 {a[3:]}")
 
     def _find_similar_commands(self, cmd: str) -> list:
         """查找相似的允许命令（用于友好提示）"""
@@ -1273,11 +1326,17 @@ class PathValidator:
         # 转换为绝对路径（使用 PurePosixPath，因为路径是远程 Unix 路径）
         full_path = self._normalize_posix_path(self.base_dir / user_path)
 
-        # 1. 检查路径遍历（strict 和 balanced 模式）
+        # 1. 检查路径越界（strict 和 balanced 模式）
         if self.security_level in [SecurityLevel.STRICT, SecurityLevel.BALANCED]:
             if not full_path.is_relative_to(self.base_dir):
+                # 含 .. 且逃出基础目录才叫遍历；绝对路径指向目录外
+                # （如 /tmp）只是超出允许范围，措辞要区分，避免误导。
+                if ".." in PurePosixPath(user_path).parts:
+                    headline = "路径遍历攻击被阻止！"
+                else:
+                    headline = "路径超出允许的基础目录（非遍历攻击）。"
                 raise SecurityError(
-                    "路径遍历攻击被阻止！\n"
+                    f"{headline}\n"
                     f"请求路径：{user_path}\n"
                     f"解析路径：{full_path}\n"
                     f"允许的基础路径：{self.base_dir}\n"

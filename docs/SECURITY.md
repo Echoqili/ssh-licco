@@ -89,7 +89,16 @@ MCP Market 的评分依据和刷新时间由平台控制；本地测试通过不
   tar 命令执行选项、`git -c` 配置注入
 - `reboot` / `shutdown` / `poweroff` / `eval` / `xargs`（balanced 白名单已移除，
   `relaxed` 仍可用）、`systemctl stop sshd`、`kill` PID 0/1
-- 重定向或 `tee` 写入 `.ssh`、cron、sudoers、systemd 等持久化位置
+- 重定向或 `tee` 写入 `.ssh`、cron、sudoers、systemd 等持久化位置；
+  shell 启动文件（`.bashrc`、`.bash_profile`、`.profile`、`.zshrc` 等）
+  与 `.config/autostart`、`.config/systemd` 同样受保护，`sed -i`、
+  cp/mv/install/ln 的目标与 `dd of=` 也按同一名单校验（读出备份不受影响）
+- 等效删除与 rm 同等对待：`SSH_FORBID_RM_COMMANDS=true`（默认）时，
+  `shred`、`truncate -s 0`、解释器内联代码中的删除调用
+  （`os.remove`、`shutil.rmtree` 等）在所有安全级别（含 relaxed）
+  都被拦截；确需放开时由操作者设置 `SSH_FORBID_RM_COMMANDS=false`
+- 审批分类：解释器内联代码、等效删除、持久化位置写入均为 R2，
+  逐次审批、不可会话放行（relaxed 下策略不拦时由审批兜底）
 
 其他变更：
 

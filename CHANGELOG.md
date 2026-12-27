@@ -12,6 +12,13 @@
   校验防 shell 注入；私钥生成防覆盖、RSA ≥2048；凭据配置 0600 原子写。
 - 审计日志默认开启并脱敏轮转；命令超时/输出/写入设上限；依赖加安全上界。
 - 详见 docs/SECURITY.md「推荐档加固」与迁移提示。
+- 实网验收后补漏：balanced 的持久化写入拦截扩展到 shell 启动文件
+  （`.bashrc`/`.profile`/`.zshrc` 等）与 autostart/user-systemd，覆盖
+  重定向、tee、`sed -i`、cp/mv/install/ln 目标与 `dd of=`；等效删除
+  （`shred`、`truncate -s 0`、内联代码删除调用）纳入 rm 禁令家族，
+  relaxed 下同样拦截（跟随 `SSH_FORBID_RM_COMMANDS`）；审批分类中
+  解释器内联代码、等效删除、持久化写入升为 R2 且不可会话放行；
+  SFTP 路径超出基础目录时不再误报为遍历攻击。
 
 ## [2.8.1] - 2026-12-26
 
