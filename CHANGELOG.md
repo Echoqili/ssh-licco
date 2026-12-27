@@ -12,6 +12,26 @@
   安装增加 6 次重试，避免上传成功却因索引延迟假失败、需手动重跑补
   GitHub Release 与 MCP Registry。
 
+### 发版过程记录
+
+- 版本源同步：`VERSION`、`pyproject.toml`、`package.json`/`lock`、
+  `ssh_mcp/__init__.py`、两份 `SKILL.md` 全部为 2.9.1，一致性自检通过。
+- 提交：`develop` 04bdf4d，`master` d5f52e6；标签 `v2.9.1` 打在
+  `master` 上并推送，发布工作流随标签触发。
+- 工作流（无手动 Re-run，一次通过）：打包与隔离安装 2m11s、
+  GitHub Release 21s、MCP Registry 11s，全程约 2m40s；对比 2.9.0
+  因 PyPI 索引延迟失败后需手动重跑，本次修复生效。
+- 产物：`ssh_licco-2.9.1-py3-none-any.whl`、`ssh_licco-2.9.1.tar.gz`、
+  `ssh-licco-2.9.1.tgz`、`SHA256SUMS`。
+- 三处核对：PyPI JSON 返回 200 且含 2.9.1；GitHub Release 非草稿且
+  四个附件齐全；MCP Registry 发布成功（GitHub OIDC 无密钥认证）。
+- 本地复测：两个环境重装 editable 包后 `importlib.metadata` 与 MCP
+  握手均报 2.9.1，9 个工具齐全；全量 `pytest` 479 passed，仅 1 条
+  Windows 符号链接用例因普通用户无权限失败（环境限制）。
+- 沙盒实网验收（130/131 × relaxed/balanced 四轮）：relaxed 55 PASS、
+  balanced 57 PASS，FAIL=0；灾难命令、rm 家族与等效删除全部拦截且
+  审计无执行记录。
+
 ---
 
 ## [2.9.0] - 2026-12-27
