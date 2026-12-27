@@ -27,6 +27,27 @@ pip install ssh-licco
 - `python -m ssh_mcp`（推荐，跨平台最稳定）
 - `ssh-licco`（如果 Python 的 `Scripts` / `bin` 目录已加入 `PATH`）
 
+### 安装自检（30 秒）
+
+```bash
+python -c "from ssh_mcp import __version__; print(__version__)"
+python -c "import importlib.metadata as m; print('mcp', m.version('mcp'))"   # 必须 >= 2.2.0
+python -m ssh_mcp   # 应停住等待 stdio 输入，不报错即启动正常（Ctrl+C 退出）
+```
+
+在 AI 客户端里连上后，工具列表应有 9 个工具：`ssh_connect`、`ssh_execute`、`ssh_disconnect`、`ssh_file_transfer`、`ssh_host`、`ssh_docker`、`ssh_generate_key`、`ssh_session`、`ssh_process`。
+
+### 安装排障
+
+| 报错 | 原因 | 解决 |
+|---|---|---|
+| `No matching distribution found for setuptools` / `Could not find a version that satisfies the requirement setuptools>=68` | 国内镜像源缺 `setuptools`（部分镜像返回「from versions: none」） | `pip config set global.extra-index-url https://pypi.org/simple` 后重试；或临时 `pip install -e . --index-url https://pypi.org/simple` |
+| `AttributeError: 'Server' object has no attribute 'add_request_handler'` | 当前 Python 里的 `mcp` 是 1.x | `pip install -U "mcp>=2.2.0"`（同一个解释器） |
+| `pip install` 成功但 `python -m ssh_mcp` 报找不到模块 | 安装与运行不是同一个 Python | 用 `python -m pip install ssh-licco`，并确保 MCP 配置里的 `command` 指向同一个解释器 |
+
+> 提示：editable 安装（`pip install -e .`）时如果报构建隔离失败，先确认镜像里到底有没有这个包：
+> `pip download setuptools --no-deps -d %TEMP%\probe`。确实缺包就用上面的 `extra-index-url` 兜底，比直接加 `--no-build-isolation` 更可靠。
+
 ---
 
 ## 三、在 AI 客户端里配置 MCP
@@ -100,8 +121,25 @@ pip install ssh-licco
 3. **远程与本地目录隔离**：
    - 远程路径受 `SSH_BASE_DIR`（默认 `/home`）和系统敏感目录黑名单限制。
    - 本地上传/下载受 `SSH_LOCAL_BASE_DIR`（默认当前工作目录）限制，且禁止传输 `.ssh`、`.aws`、`.gnupg` 凭证目录。
+4. **等效删除手段同样被拦截**（2.9.0 起）：`shred -u`、`truncate -s 0`、`python -c "os.remove(...)/shutil.rmtree(...)"` 等「换种写法删文件」的命令，与 `rm` 同样在所有安全级别被拒绝。注意这仍是策略护栏，不是沙箱——真正的边界是远端账号的操作系统权限，见第八节。
 
-更多安全策略细节见 [安全边界与加固配置](SECURITY.md)。
+### 安全级别对照（选档前先看这张表）
+
+| 能力 | strict | balanced（默认） | relaxed |
+|---|---|---|---|
+| 允许的命令 | 仅只读小集合（`ls`/`cat`/`grep` 等） | 广泛运维命令白名单 | 不设白名单（只挡黑名单） |
+| 管道 `\|`、`;`、`$()` | 拦截 | 拦截 | 放行 |
+| 后台 `&` | 拦截 | 拦截 | 放行（建议改用工具自带 `background=true`） |
+| 输出重定向 `>` | 拦截 | **放行** | 放行 |
+| `sed -i` 就地改文件 | 拦截 | **放行**（白名单内） | 放行 |
+| 读取 `/etc/shadow` 等敏感关键字 | 拦截 | 拦截 | 放行（靠远端权限兜底） |
+| 灾难命令（`rm -rf /`、`mkfs`、`dd` 覆盘、fork bomb…） | 拦截 | 拦截 | 拦截 |
+| `rm` 家族与等效删除（`shred`/`truncate`/`os.remove`） | 拦截 | 拦截 | 拦截 |
+| SFTP 敏感路径 / 路径遍历 | 拦截 | 拦截（且限于 `SSH_BASE_DIR`） | 拦截（黑名单） |
+
+要点：`balanced` 虽然会拦截管道和命令注入字符，但**允许输出重定向与 `sed -i`**，也就是能覆盖该账号可写的文件；需要「连写文件都要受限」就用 `strict`。
+
+更多安全策略细节见 [安全边界与加固配置](SECURITY.md)，三层沙盒部署见 [沙盒部署指南](sandbox.md)。
 
 ---
 
@@ -114,3 +152,64 @@ pip install ssh-licco
 | `路径遍历攻击被阻止` / `允许的基础路径：/home` | 远程操作路径超出了 `SSH_BASE_DIR` | 在 MCP `env` 中把 `"SSH_BASE_DIR"` 改成目标业务目录（如 `"/opt"`），或在可信测试环境设为 `SSH_SECURITY_LEVEL=relaxed` |
 | `删除命令已被全局禁用（category=rm_forbidden）` | 默认禁用 shell `rm/rmdir/unlink` | 改用 `ssh_file_transfer(direction="delete", ...)`；如确需 shell `rm`，设置 `SSH_FORBID_RM_COMMANDS=false` |
 | `python` 未找到或启动失败 | MCP 客户端找不到 `python` 命令 | 把 `"command"` 改成 Python 的绝对路径（如 `C:\\Python312\\python.exe` 或 `/usr/bin/python3`），或先确认 `pip install ssh-licco` 装在同一个 Python 环境中 |
+| `AttributeError: 'Server' object has no attribute 'add_request_handler'` | `mcp` 版本过低（1.x） | `pip install -U "mcp>=2.2.0"`；用 `python -c "import importlib.metadata as m;print(m.version('mcp'))"` 确认 |
+| `pip` 构建隔离失败 / `setuptools` 找不到 | 镜像源缺包 | `pip config set global.extra-index-url https://pypi.org/simple` 后重试 |
+| 沙盒账号下 `docker ps`、`sudo`、写 `/etc` 失败 | 预期行为（最小权限账号） | 日常巡检用沙盒条目，部署类操作改用管理员条目；不要把账号加进 `docker` 组（等同 root） |
+| 新增 `hosts.json` 主机后 AI 仍说找不到 | MCP 主机列表在会话创建时读取 | 新开对话或重启 MCP 进程后再试 |
+| `pytest` 报 `PermissionError: [WinError 5] ... pytest-of-licco` | Windows 临时目录权限损坏 | 删除该目录，或改用 `pytest --basetemp 新目录` |
+
+---
+
+## 八、多主机与最小权限账号（推荐做法）
+
+### 1. 用 `hosts.json` 管理多台服务器
+
+在 MCP 工作目录下维护 `config/hosts.json`（已在 `.gitignore` 中，不会泄露到仓库）：
+
+```json
+{
+  "ssh_hosts": [
+    {
+      "name": "prod-01",
+      "host": "192.168.1.10",
+      "port": 22,
+      "username": "deploy",
+      "password": "你的密码",
+      "sudo_password": "",
+      "timeout": 30
+    }
+  ]
+}
+```
+
+之后对话里直接说「连接 prod-01」，或调用 `ssh_connect(name="prod-01")` 即可，不必每次重复 IP 和密码。
+
+### 2. 推荐：给 AI 单独开一个最小权限账号
+
+管理员账号交给 AI 意味着 AI 能做你账号能做的一切。更稳的做法是建一个专用受限账号，日常巡检都用它：
+
+1. 在目标机上以 root 执行一次部署脚本（含账号创建、sshd `Match` 限制、可选目录 ACL），参考 [沙盒部署指南](sandbox.md) 的 L1 部分；
+2. 部署后用 root 校验生效配置：`sudo sshd -T -C user=<账号>,host=localhost,addr=127.0.0.1 | grep -E 'allowtcpforwarding|permittunnel|maxsessions'`；
+3. 在 `hosts.json` 里**并存**两条：管理员条目用于部署，沙盒条目用于日常：
+
+```json
+{ "name": "prod-01",        "host": "192.168.1.10", "username": "deploy" },
+{ "name": "prod-01-sandbox","host": "192.168.1.10", "username": "ssh-licco" }
+```
+
+### 3. 部署后的验收清单
+
+用沙盒条目连接，逐条确认下表（每条给出预期结果）：
+
+| 检查 | 命令 | 预期 |
+|---|---|---|
+| 身份 | `id` | 普通用户，`groups=` 只有自身组 |
+| 家目录可写 | `echo ok > ~/t.txt && cat ~/t.txt` | 成功 |
+| 系统目录只读 | `echo x > /etc/t.txt` | `Permission denied` |
+| 提权被拒 | `sudo -n true` | 要求密码 / 被拒 |
+| Docker 被拒 | `docker ps` | `permission denied ... docker.sock` |
+| 建用户被拒 | `useradd probe` | `Permission denied` |
+| 转发被禁 | 见上方 `sshd -T` | `allowtcpforwarding no` |
+
+> 说明：`sshd -T` 必须以 root 执行，普通用户会报 `no hostkeys available`，这不是配置错误。
+> 部署顺序建议：先用管理员账号做一次「网关层安全验收」（灾难命令、`rm`、SFTP 敏感路径），再用沙盒账号重跑一遍，两层都通过才算收口。

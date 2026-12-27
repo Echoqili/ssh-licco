@@ -20,12 +20,15 @@
 - **[📋 配置模板](#-完整配置示例)** - 开箱即用的配置
 
 ### 核心功能
-- **[🔐 安全配置](#-安全配置)** - 多级安全策略
+- **[🔐 安全配置](#-安全配置)** - 多级安全策略（含三档实际行为对照）
+- **[🔒 最小权限账号](#-最小权限账号推荐)** - 给 AI 单独开受限账号（推荐）
 - **[🛠️ 可用工具](#-可用工具)** - 完整功能列表
 - **[💡 使用示例](#-使用示例)** - 实际应用场景
 
 ### 高级主题
 - **[📖 完整环境变量速查](#-完整环境变量速查)** - 所有配置选项与默认值
+- **[🧱 三层沙盒部署](docs/sandbox.md)** - L1 账号 / L2 命令 / L3 进程
+- **[🛡️ 安全边界与加固](docs/SECURITY.md)** - 策略细节与迁移说明
 - **[🔧 故障排除](docs/API_REFERENCE.md)** - 常见问题解决
 - **[📊 API 参考](docs/API_REFERENCE.md)** - 详细 API 文档
 
@@ -92,7 +95,11 @@ cd ssh-licco
 pip install -e .
 ```
 
-**Python 版本要求：** Python 3.10+
+**Python 版本要求：** Python 3.10+，依赖 `mcp>=2.2.0`
+
+> 安装排障：若报 `No matching distribution found for setuptools`（部分国内镜像缺包），先加官方源兜底再重试：
+> `pip config set global.extra-index-url https://pypi.org/simple`。
+> 若启动报 `AttributeError: 'Server' object has no attribute 'add_request_handler'`，说明当前解释器的 `mcp` 是 1.x，执行 `pip install -U "mcp>=2.2.0"`。
 
 ---
 
@@ -160,6 +167,22 @@ pip install -e .
 | **BALANCED** | 平衡模式 | 开发环境、个人服务器（默认） | 高 ⭐⭐ |
 | **RELAXED** | 宽松模式 | 测试环境、完全信任的服务器 | 中等 ⭐ |
 
+**各档实际行为对照（实测口径，v2.9.0）**
+
+| 能力 | strict | balanced（默认） | relaxed |
+|------|--------|------------------|---------|
+| 命令白名单 | 仅只读小集合 | 广泛运维命令白名单 | 不设白名单（黑名单模式） |
+| 管道 `\|`、`;`、`$()` | 拦截 | 拦截 | 放行 |
+| 后台 `&` | 拦截 | 拦截 | 放行（建议改用 `background=true`） |
+| 输出重定向 `>` | 拦截 | **放行** | 放行 |
+| `sed -i` 就地改文件 | 拦截 | **放行**（白名单内） | 放行 |
+| 读取 `/etc/shadow` 等敏感关键字 | 拦截 | 拦截 | 放行（靠远端账号权限兜底） |
+| 灾难命令（`rm -rf /`、`mkfs`、raw-disk `dd`、fork bomb…） | 拦截 | 拦截 | 拦截 |
+| `rm` 家族与等效删除（`shred`/`truncate`/`os.remove`） | 拦截 | 拦截 | 拦截 |
+| SFTP 敏感路径 / 路径遍历 | 拦截 | 拦截（且限于 `SSH_BASE_DIR`） | 拦截（黑名单） |
+
+> 选档提示：`balanced` 仍允许输出重定向与 `sed -i`，即可以覆盖该账号可写的文件；如需「写文件也受限」请用 `strict`。策略是护栏而非沙箱，最终边界取决于远端账号权限，建议配合「最小权限账号」使用（见下文）。
+
 ### 快速配置
 
 #### 方式 1：环境变量（推荐）
@@ -220,9 +243,22 @@ mv /path/to/junk /tmp/.trash_$(date +%s)/
 
 命中硬拦截时会输出 `WARNING` 审计日志（含 category 与命令），便于 SOC 监控。
 
+**等效删除同样被拦截（v2.9.0 新增）**：`shred -u`、`truncate -s 0`、`python -c "os.remove(...)"` / `shutil.rmtree(...)` 等「换个写法删文件」的命令，与 `rm` 一样在所有安全级别被拒绝；绝对路径 `shred` 还会触发 CRITICAL 级多层确认。删除请统一走 `ssh_file_transfer(direction="delete")`。
+
+### 🔒 最小权限账号（推荐）
+
+网关层拦不住「用另一条路删文件」，真正的兜底是远端账号权限。推荐给 AI 单独开一个受限账号（无 `sudo`、无 `docker` 组，`sshd` 禁用转发/隧道），在 `config/hosts.json` 里与管理员条目**并存**：
+
+```json
+{ "name": "prod-01",         "host": "10.0.0.5", "username": "admin" },
+{ "name": "prod-01-sandbox", "host": "10.0.0.5", "username": "ssh-licco" }
+```
+
+日常巡检用 `-sandbox` 条目，部署类操作才用管理员条目。部署步骤与 7 项验收清单见 [沙盒部署指南](docs/sandbox.md) 与 [新手指南 · 第八节](docs/BEGINNER_GUIDE.md)。
+
 ---
 
-## 🛠️ 可用工具（v2.2.0 维持 9 个；v2.1.0 曾增加的 3 个审批工具因流程闭环风险已下线）
+## 🛠️ 可用工具（v2.9.0 维持 9 个；v2.1.0 曾增加的 3 个审批工具因流程闭环风险已下线）
 
 | 工具 | 描述 | 核心能力 |
 |------|------|---------|
@@ -615,7 +651,7 @@ ssh-licco 的核心依赖是：
 
 | 指标 | 状态 |
 |------|------|
-| **测试用例** | 347 passed, 0 skipped |
+| **测试用例** | 479 passed（v2.9.0；其中 1 条符号链接用例需 Windows 开发者模式/管理员权限） |
 | **覆盖率** | 16 个源模块全覆盖 |
 | **测试框架** | pytest + pytest-asyncio |
 
@@ -661,7 +697,7 @@ pytest --cov=ssh_mcp --cov-report=term-missing
 先在独立分支同步版本并运行测试：
 
 ```powershell
-python sync_version.py 2.8.1 --no-commit --no-tag
+python sync_version.py x.y.z --no-commit --no-tag
 python sync_version.py --check
 python -m pytest tests -q
 node --test tests/install.test.cjs
