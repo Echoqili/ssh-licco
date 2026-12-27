@@ -180,15 +180,31 @@ async def handle_connect(ctx: HandlerContext, args: dict) -> list[TextContent]:
                 success=False,
                 error_message=str(e),
             )
+        err_text = str(e)
+        err_lower = err_text.lower()
+        is_host_key_error = any(
+            kw in err_lower
+            for kw in ("known_hosts", "host key", "hostkey", "unknown host", "not found in")
+        )
+        if is_host_key_error:
+            hint = (
+                "Host key verification failed. To fix:\n"
+                f"1. Recommended: run `ssh-keyscan -p {config.port} {config.host} >> ~/.ssh/known_hosts` and retry.\n"
+                "2. First-time trusted host: call `ssh_connect` with `accept_new_host_key=true` to save the host key.\n"
+                "3. Custom known_hosts file: set `SSH_KNOWN_HOSTS` in your MCP env."
+            )
+        else:
+            hint = (
+                "Check:\n"
+                "1. Server address and port\n"
+                "2. Username and password/key\n"
+                "3. Network connectivity\n"
+                "4. SSH service is running"
+            )
         return [
             TextContent(
                 type="text",
-                text=f"Connection failed: {str(e)}\n\n"
-                f"Check:\n"
-                f"1. Server address and port\n"
-                f"2. Username and password/key\n"
-                f"3. Network connectivity\n"
-                f"4. SSH service is running",
+                text=f"Connection failed: {err_text}\n\n{hint}",
             )
         ]
     finally:

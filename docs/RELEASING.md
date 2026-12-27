@@ -73,15 +73,15 @@ gh workflow run pypi.yml --repo Echoqili/ssh-licco --ref develop -f release_ref=
 - PyPI 使用现有仓库 Secret `PYPI_API_TOKEN`；未设置时，上传 Action 使用 PyPI Trusted
   Publishing，需事先在 PyPI 配置仓库、workflow 文件和发布权限。两者至少有一种可用。
 - Token 不得提交到仓库或写入日志。MCP Registry 的认证/错误响应体也不会输出。
-- MCP Registry 是独立的可选步骤，默认关闭。确认该仓库的 Registry 身份有发布权限后，
-  手动恢复命令可增加 `-F publish_registry=true`；同时必须有 `publish=true`。
-  Registry 失败会明确显示为失败，不再用 `continue-on-error` 掩盖。
-  此步骤失败不会回滚已经发布的 PyPI 或 GitHub Release。
+- MCP Registry 发布在 `pypi.yml` 中已切换为 **GitHub OIDC**（`id-token: write`）无密钥认证：
+  推送 `v*` 标签时会自动在 PyPI 与 GitHub Release 完成后同步发布到 Official MCP Registry；
+  手动恢复时可传 `-F publish=true -F publish_registry=true`。
+  Registry 失败会明确显示为失败，不会回滚已经发布的 PyPI 或 GitHub Release。
 
 ## 用户安装
 
 ```powershell
-pip install --upgrade ssh-licco==2.8.0
+pip install --upgrade ssh-licco==2.8.1
 npm install -g https://github.com/Echoqili/ssh-licco/releases/download/v2.8.0/ssh-licco-2.8.0.tgz
 ```
 

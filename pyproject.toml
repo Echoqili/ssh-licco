@@ -1,6 +1,6 @@
 [project]
 name = "ssh-licco"
-version = "2.8.0"
+version = "2.8.2"
 description = "SSH Model Context Protocol Server - Enable SSH functionality for AI models"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,9 +29,11 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/Echoqili/ssh-licco"
 Repository = "https://github.com/Echoqili/ssh-licco"
+[project.scripts]
+ssh-licco = "ssh_mcp.server:run_server"
 [project.optional-dependencies]
 dev = [
-    "requests",
+    "requests>=2.32.4",
     "pytest>=7.4.0",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.1.0",

@@ -624,7 +624,9 @@ class CommandValidator:
                 f"被阻止的命令：{command}\n"
                 "当前 SSH_FORBID_RM_COMMANDS=true，rm/rmdir/unlink 以及通过 "
                 "sudo、xargs、bash -c 等方式包装的删除都会被拦截。\n"
-                "如需放开，请在 MCP 配置中设置 SSH_FORBID_RM_COMMANDS=false 并重启服务。",
+                "安全替代：推荐使用 ssh_file_transfer(direction='delete', remote_path=...) "
+                "（支持 remote_paths 批量删除与 recursive=true 递归删除）。\n"
+                "如确需放开 shell 删除命令，请在 MCP 配置中设置 SSH_FORBID_RM_COMMANDS=false 并重启服务。",
                 hard_block=True,
             )
 
@@ -1014,7 +1016,10 @@ def validate_local_path(user_path: str) -> Path:
     candidate = Path(user_path).expanduser()
     resolved = (candidate if candidate.is_absolute() else base / candidate).resolve()
     if not resolved.is_relative_to(base):
-        raise SecurityError(f"Local path is outside SSH_LOCAL_BASE_DIR: {base}")
+        raise SecurityError(
+            f"Local path is outside SSH_LOCAL_BASE_DIR: {base}. "
+            "Set SSH_LOCAL_BASE_DIR in your MCP env to allow transfers from another local directory."
+        )
     if any(part.lower() in {".ssh", ".aws", ".gnupg"} for part in resolved.parts):
         raise SecurityError("Local credential directories cannot be transferred")
     return resolved
@@ -1119,7 +1124,8 @@ class PathValidator:
                     "路径遍历攻击被阻止！\n"
                     f"请求路径：{user_path}\n"
                     f"解析路径：{full_path}\n"
-                    f"允许的基础路径：{self.base_dir}"
+                    f"允许的基础路径：{self.base_dir}\n"
+                    "提示：如需操作该目录，请在 MCP 配置中设置 SSH_BASE_DIR 为对应目录（或在可信环境将 SSH_SECURITY_LEVEL 设为 relaxed）。"
                 )
 
         # 2. 检查禁止路径（strict 和 balanced 模式）
