@@ -439,6 +439,8 @@ AI：调用 ssh_file_transfer(direction="delete", remote_paths=[...], recursive=
 |  | `SSH_ALLOW_PRIVILEGED_COMMANDS` | `false` | 操作者放开内联代码/特权容器/凭据路径等默认禁止能力 |
 |  | `SSH_ALLOW_ACCEPT_NEW_HOST_KEY` | `false` | 操作者允许调用方弱化主机密钥校验 |
 |  | `SSH_ALLOW_SAVE_CONFIG` | `false` | 操作者允许 `save_config` 明文保存密码到本地配置 |
+|  | `SSH_APPROVAL_MODE` | `high-risk` | 人工审批：`off` / `high-risk`（高危操作需批准）/ `all-writes` |
+|  | `SSH_APPROVAL_TIMEOUT` | `120` | 等待人工批准秒数，超时拒绝 |
 | **删除策略** | `SSH_FORBID_RM_COMMANDS` | `true` | 全局禁止 `rm`/`rmdir`/`unlink`/`find -delete`（含 sudo、xargs、bash -c 包装），与安全级别和确认参数无关 |
 | **限流** | `SSH_RATE_LIMIT` | `true` | 限流总开关（bool） |
 |  | `SSH_RATE_LIMIT_MAX` | `30` | 限流次数上限 |

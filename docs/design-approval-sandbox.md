@@ -1,6 +1,6 @@
 # 设计：人工审批（HITL）与沙盒
 
-状态：设计稿，未实现。目标分支：`safe`。
+状态：人工审批已实现（P1+P2）；沙盒未实现。目标分支：`safe`。
 基线：推荐档加固后自评 84/100（见 docs/SECURITY.md「推荐档加固」）。
 预期：人工审批 +4~5 分，沙盒三层 +3 分左右，合计约 92 分。
 
@@ -60,12 +60,12 @@ allowlist/关键字/能力检查，新增 `classify_risk()` 返回级别与原�
 
 | env | 默认 | 说明 |
 |---|---|---|
-| `SSH_APPROVAL_MODE` | `off` | `off` / `high-risk`（R2 审批）/ `all-writes`（R1+R2 审批） |
+| `SSH_APPROVAL_MODE` | `high-risk` | `off` / `high-risk`（R2 审批）/ `all-writes`（R1+R2 审批） |
 | `SSH_APPROVAL_TIMEOUT` | `120` | 等待批准秒数，超时拒绝 |
 | `SSH_APPROVAL_FALLBACK` | `local-page` | `local-page` / `deny`（elicitation 不可用时） |
 
-默认 `off` 保证现有用户无感升级；文档建议生产环境 `high-risk`。
-后续大版本可考虑默认 `high-risk`，需单独决策。
+决策（2026-12-27）：审批默认开启（`high-risk`）；elicitation 不可用时
+降级到本地审批页。无头/CI 场景由操作者显式设 `SSH_APPROVAL_MODE=off`。
 
 ### 1.5 审计与测试
 
@@ -130,7 +130,7 @@ allowlist/关键字/能力检查，新增 `classify_risk()` 返回级别与原�
 
 ## 5. 待决策
 
-1. 审批默认模式：`off`（无感升级）还是 `high-risk`（安全优先）？
-2. elicitation 不可用时的降级：本地审批页，还是直接拒绝？
+1. ~~审批默认模式~~ 已定：默认开（`high-risk`）。
+2. ~~elicitation 降级~~ 已定：本地审批页。
 3. sandbox_check 做成独立工具，还是挂在现有工具的 action 下？
 4. L2 沙盒用 systemd-run 还是 bubblewrap 作为首选实现？

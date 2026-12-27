@@ -1,0 +1,340 @@
+"""Human approval (HITL) for high-risk MCP tool calls.
+
+The caller is an AI; parameters it supplies (e.g. confirm_dangerous) are
+not authorization. Approval comes from the operator, via MCP elicitation
+when the client supports it, otherwise via a one-time local approval page
+whose URL is never returned to the caller. No channel = denied.
+
+Default mode is high-risk (R2 requires approval). Operators can set
+SSH_APPROVAL_MODE=off|high-risk|all-writes in the MCP env.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import html
+import json
+import os
+import re
+import secrets
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+# R0 read-only, R1 ordinary write, R2 high-risk, R3 hard-blocked elsewhere.
+_READONLY_COMMANDS = {
+    "ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "find", "df",
+    "du", "free", "ps", "top", "htop", "uptime", "whoami", "id", "pwd",
+    "echo", "printf", "date", "hostname", "uname", "env", "printenv",
+    "which", "whereis", "stat", "file", "wc", "sort", "uniq", "cut",
+    "awk", "sed", "journalctl", "dmesg", "ss", "netstat", "ip", "ping",
+    "dig", "nslookup", "curl", "wget", "history", "lsblk", "mount",
+    "crontab", "systemctl", "service", "docker", "podman", "kubectl",
+    "git", "pip", "pip3", "npm", "node", "python", "python3",
+}
+_WRITE_COMMANDS = {
+    "cp", "mv", "touch", "mkdir", "tee", "chmod", "chown", "ln",
+    "install", "rsync", "scp", "tar", "zip", "unzip", "gzip", "gunzip",
+}
+_HIGH_RISK_COMMANDS = {
+    "kill", "pkill", "killall", "useradd", "usermod", "userdel",
+    "groupadd", "iptables", "ip6tables", "ufw", "firewall-cmd",
+    "apt", "apt-get", "yum", "dnf", "apk", "brew", "modprobe",
+    "sysctl", "fdisk", "parted", "mkfs", "dd", "crontab",
+}
+
+
+def _base_command(command: str) -> tuple[str, list[str]]:
+    parts = command.strip().split()
+    if parts and parts[0] == "sudo":
+        parts = parts[1:]
+        while parts and parts[0].startswith("-"):
+            parts = parts[1:]
+    if not parts:
+        return "", []
+    return parts[0].rsplit("/", 1)[-1], parts[1:]
+
+
+def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
+    """Return (level, reasons, category) for a tool call. Fail-safe: R2."""
+    args = args or {}
+    action = str(args.get("action") or args.get("direction") or "")
+
+    if tool == "ssh_execute":
+        command = str(args.get("command", ""))
+        base, rest = _base_command(command)
+        category = f"execute:{base or 'unknown'}"
+        if args.get("use_sudo") or command.strip().startswith("sudo"):
+            return 2, ["sudo execution"], "execute:sudo"
+        if args.get("background"):
+            return 2, ["background task"], "execute:background"
+        if base in _HIGH_RISK_COMMANDS:
+            # crontab -l and mount (list) are read-only.
+            if base == "crontab" and "-l" in rest:
+                return 0, [], category
+            return 2, [f"high-risk command: {base}"], category
+        if base in {"docker", "podman"} and rest and rest[0] in {
+            "run", "create", "exec", "rm", "rmi", "build", "pull", "push",
+        }:
+            return 2, [f"docker {rest[0]}"], category
+        if base in {"apt", "apt-get", "yum", "dnf", "pip", "pip3", "npm"} and any(
+            a in {"install", "remove", "uninstall", "upgrade", "update"} for a in rest
+        ):
+            return 2, ["package management"], category
+        if re.search(r">>?\s*\S", command) or base in _WRITE_COMMANDS:
+            return 1, ["writes to remote filesystem"], category
+        if base == "sed" and any(a.startswith("-i") for a in rest):
+            return 1, ["in-place edit"], category
+        if base == "systemctl" and any(
+            a in {"start", "stop", "restart", "enable", "disable", "reload"}
+            for a in rest
+        ):
+            return 1, ["service state change"], category
+        if base in _READONLY_COMMANDS:
+            return 0, [], category
+        return 2, [f"unclassified command: {base or '(empty)'}"], category
+
+    if tool == "ssh_connect":
+        if args.get("host") and not args.get("name"):
+            return 2, ["connect to a new host"], "connect:new-host"
+        return 0, [], "connect:saved"
+
+    if tool == "ssh_disconnect":
+        return 0, [], "disconnect"
+
+    if tool == "ssh_file_transfer":
+        direction = str(args.get("direction", "upload"))
+        if direction in {"download", "list", "stat"}:
+            return 0, [], f"file:{direction}"
+        if direction in {"delete", "remote_copy"}:
+            return 2, [f"file {direction}"], f"file:{direction}"
+        return 1, [f"file {direction}"], f"file:{direction}"
+
+    if tool == "ssh_host":
+        if action in {"list", "get", "show", ""}:
+            return 0, [], "host:list"
+        if action in {"add", "update"}:
+            return 2, ["persist host credentials"], f"host:{action}"
+        return 1, [f"host {action}"], f"host:{action}"
+
+    if tool == "ssh_docker":
+        if action in {"ps", "images", "logs", "inspect", "stats", "status"}:
+            return 0, [], f"docker:{action}"
+        if action in {"start", "stop", "restart"}:
+            return 1, [f"docker {action}"], f"docker:{action}"
+        return 2, [f"docker {action or 'unknown'}"], f"docker:{action or 'unknown'}"
+
+    if tool == "ssh_generate_key":
+        if args.get("save_path"):
+            return 2, ["save private key to disk"], "key:save"
+        return 0, [], "key:generate"
+
+    if tool == "ssh_session":
+        if action in {"list", "capture", "status", ""}:
+            return 0, [], f"session:{action or 'list'}"
+        return 1, [f"session {action}"], f"session:{action}"
+
+    if tool == "ssh_process":
+        if action in {"status", "list", "tunnel_list", "tunnel_close"}:
+            return 0, [], f"process:{action}"
+        return 2, [f"process {action or 'unknown'}"], f"process:{action or 'unknown'}"
+
+    return 2, [f"unclassified tool: {tool}"], f"{tool}:unknown"
+
+
+# Categories that may never be session-granted (always ask).
+_NEVER_GRANT = {"execute:sudo", "execute:background", "file:delete",
+                "process:tunnel_open", "process:stop", "process:kill"}
+
+
+class ApprovalManager:
+    def __init__(self, audit=None, logger=None):
+        mode = os.getenv("SSH_APPROVAL_MODE", "high-risk").strip().lower()
+        self.mode = mode if mode in {"off", "high-risk", "all-writes"} else "high-risk"
+        try:
+            self.timeout = max(5, int(os.getenv("SSH_APPROVAL_TIMEOUT", "120")))
+        except ValueError:
+            self.timeout = 120
+        self.open_browser = os.getenv(
+            "SSH_APPROVAL_OPEN_BROWSER", "true"
+        ).strip().lower() not in {"0", "false", "no", "off"}
+        self._audit = audit
+        self._logger = logger
+        self._session_grants: set[str] = set()
+
+    def needs_approval(self, level: int, category: str) -> bool:
+        if self.mode == "off":
+            return False
+        if category in self._session_grants:
+            return False
+        threshold = 1 if self.mode == "all-writes" else 2
+        return level >= threshold
+
+    def _log(self, action: str, tool: str, level: int, reasons: list[str],
+             digest: str, result: str) -> None:
+        if self._audit:
+            from .audit_logger import AuditEventType
+
+            self._audit.log(
+                event_type=AuditEventType.COMMAND_EXECUTE,
+                username="operator",
+                host="-",
+                action=f"approval:{action}:{tool}",
+                result=result,
+                details={"risk_level": level, "reasons": reasons,
+                         "request_hash": digest},
+            )
+
+    async def request(self, ctx: Any, tool: str, args: dict,
+                      level: int, reasons: list[str], category: str) -> bool:
+        digest = hashlib.sha256(
+            json.dumps([tool, args], sort_keys=True, default=str).encode()
+        ).hexdigest()[:16]
+        summary = self._summary(tool, args)
+        self._log("requested", tool, level, reasons, digest, "pending")
+
+        decision = await self._via_elicitation(ctx, summary, level, reasons, category)
+        channel = "elicitation"
+        if decision is None:  # unavailable -> local page
+            channel = "local-page"
+            decision = await self._via_local_page(summary, level, reasons, category)
+        approved, grant = decision
+        if approved and grant and category not in _NEVER_GRANT:
+            self._session_grants.add(category)
+            self._log("session_grant", tool, level, reasons, digest, category)
+        self._log("approved" if approved else "denied", tool, level, reasons,
+                  digest, channel)
+        return approved
+
+    @staticmethod
+    def _summary(tool: str, args: dict) -> str:
+        safe = {k: ("***" if re.search(r"(?i)password|token|secret", k) else v)
+                for k, v in (args or {}).items()}
+        text = json.dumps(safe, ensure_ascii=False, default=str)
+        return f"{tool} {text[:500]}"
+
+    async def _via_elicitation(self, ctx, summary, level, reasons, category):
+        """Return (approved, grant), or None if elicitation is unavailable.
+
+        A user decline/cancel is a decision, not unavailability: it returns
+        (False, False) and never falls through to the local page.
+        """
+        session = getattr(ctx, "session", None)
+        elicit = getattr(session, "elicit_form", None)
+        if elicit is None:
+            return None
+        try:
+            from mcp.types import (
+                ClientCapabilities,
+                ElicitationCapability,
+                FormElicitationCapability,
+            )
+
+            check = getattr(session, "check_client_capability", None)
+            if check is not None and not check(ClientCapabilities(
+                elicitation=ElicitationCapability(form=FormElicitationCapability())
+            )):
+                return None
+        except Exception:
+            pass  # capability probe is best-effort; the call itself decides
+        message = (
+            f"Approve high-risk operation (R{level})?\n{summary}\n"
+            f"Reasons: {', '.join(reasons) or 'policy'}"
+        )
+        schema = {
+            "type": "object",
+            "properties": {
+                "approve": {"type": "boolean", "title": "Approve this operation"},
+                "session_grant": {
+                    "type": "boolean",
+                    "title": "Allow this category for the rest of the session",
+                },
+            },
+            "required": ["approve"],
+        }
+        try:
+            result = await asyncio.wait_for(elicit(message, schema), self.timeout)
+        except Exception:
+            return None
+        if getattr(result, "action", None) != "accept":
+            return (False, False)
+        content = getattr(result, "content", None) or {}
+        return (bool(content.get("approve")), bool(content.get("session_grant")))
+
+    async def _via_local_page(self, summary, level, reasons, category):
+        token = secrets.token_urlsafe(24)
+        outcome: dict[str, Any] = {}
+        done = threading.Event()
+        page = self._page_html(summary, level, reasons, category, token)
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):  # keep stderr clean
+                pass
+
+            def do_GET(self):
+                if self.path != f"/approve/{token}":
+                    self.send_response(404); self.end_headers(); return
+                body = page.encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                if self.path != f"/approve/{token}":
+                    self.send_response(404); self.end_headers(); return
+                length = int(self.headers.get("Content-Length", 0))
+                form = self.rfile.read(length).decode(errors="replace")
+                outcome["approved"] = "decision=approve" in form
+                outcome["grant"] = "grant=on" in form
+                body = b"<html><body>Decision recorded. You can close this tab.</body></html>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                done.set()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        url = f"http://127.0.0.1:{server.server_address[1]}/approve/{token}"
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        # The URL goes to the operator only: stderr + browser, never to the
+        # MCP caller, so the AI cannot approve its own request.
+        print(f"[ssh-licco] Approval needed (R{level}): {summary}\n"
+              f"[ssh-licco] Approve at: {url}", file=sys.stderr, flush=True)
+        if self.open_browser:
+            try:
+                webbrowser.open(url)
+            except Exception:
+                pass
+        try:
+            await asyncio.to_thread(done.wait, self.timeout)
+        finally:
+            server.shutdown()
+            server.server_close()
+        if not done.is_set():
+            return (False, False)  # timeout = denied
+        return (bool(outcome.get("approved")), bool(outcome.get("grant")))
+
+    @staticmethod
+    def _page_html(summary, level, reasons, category, token) -> str:
+        grant_box = "" if category in _NEVER_GRANT else (
+            '<label><input type="checkbox" name="grant"> '
+            "Allow this category for the rest of the session</label><br>"
+        )
+        return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
+<title>ssh-licco approval</title></head><body>
+<h2>Approve high-risk operation (R{level})?</h2>
+<p><b>Reasons:</b> {html.escape(', '.join(reasons) or 'policy')}</p>
+<pre>{html.escape(summary)}</pre>
+<form method="post" action="/approve/{token}">
+{grant_box}
+<button name="decision" value="deny" autofocus>Deny</button>
+<button name="decision" value="approve">Approve</button>
+</form></body></html>"""

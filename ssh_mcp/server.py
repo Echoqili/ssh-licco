@@ -19,6 +19,7 @@ from mcp.types import (
     TextContent,
 )
 
+from .approval import ApprovalManager, classify_risk
 from .audit_logger import AuditEventType, get_audit_logger
 from .config_manager import ConfigManager, SSHHost
 from .handlers import HANDLERS, schemas
@@ -167,6 +168,7 @@ class SSHMCPServer:
                 self._logger.warning("Audit log unavailable at %s", audit_path)
                 self._audit = None
 
+        self._approval = ApprovalManager(audit=self._audit, logger=self._logger)
         self._rate_limit_enabled = os.getenv("SSH_RATE_LIMIT", "true").lower() == "true"
         self._rate_limit_max = int(os.getenv("SSH_RATE_LIMIT_MAX", "30"))
         self._rate_limit_window = int(os.getenv("SSH_RATE_LIMIT_WINDOW", "60"))
@@ -269,6 +271,24 @@ class SSHMCPServer:
                 ],
                 is_error=True,
             )
+
+        # Human approval for high-risk calls (default on). The decision
+        # comes from the operator via elicitation or a local approval
+        # page, never from caller-supplied parameters.
+        level, reasons, category = classify_risk(params.name, params.arguments or {})
+        if self._approval.needs_approval(level, category):
+            approved = await self._approval.request(
+                ctx, params.name, params.arguments or {}, level, reasons, category
+            )
+            if not approved:
+                return CallToolResult(
+                    content=[TextContent(type="text", text=(
+                        f"Operation denied: operator approval was not granted "
+                        f"(risk R{level}: {', '.join(reasons)}). "
+                        "Operators can adjust SSH_APPROVAL_MODE in the MCP env."
+                    ))],
+                    is_error=True,
+                )
 
         try:
             result = await handler(self._ctx, params.arguments or {})

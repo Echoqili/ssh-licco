@@ -110,3 +110,13 @@ MCP Market 的评分依据和刷新时间由平台控制；本地测试通过不
 迁移提示：升级后若某条命令被拦，先看报错中的环境变量名；确属操作者
 意图时，在 MCP 配置 `env` 中设置对应开关并重启服务，不要改用
 `relaxed` 绕过全部策略。
+
+## 人工审批（默认开启）
+
+高危操作（R2：sudo、删除、docker run/build、开隧道、kill、连接新主机、
+保存私钥等）执行前需要操作者批准：优先通过 MCP elicitation 弹窗，
+客户端不支持时降级为本地一次性审批页（自动打开浏览器，URL 只出现在
+服务端 stderr，绝不返回给调用方）；超时或拒绝则不执行。
+`SSH_APPROVAL_MODE=off|high-risk|all-writes`（默认 `high-risk`），
+`SSH_APPROVAL_TIMEOUT` 默认 120 秒。批准/拒绝全部进审计日志。
+调用方传入的 `confirm_dangerous` 不构成授权。
