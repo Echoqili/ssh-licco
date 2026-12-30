@@ -34,7 +34,8 @@ _READONLY_COMMANDS = {
     "awk", "sed", "journalctl", "dmesg", "ss", "netstat", "ip", "ping",
     "dig", "nslookup", "curl", "wget", "history", "lsblk", "mount",
     "crontab", "systemctl", "service", "docker", "podman", "kubectl",
-    "git", "pip", "pip3", "npm", "node", "python", "python3",
+    # Interpreters and package managers are intentionally NOT read-only.
+    "git",
 }
 _WRITE_COMMANDS = {
     "cp", "mv", "touch", "mkdir", "tee", "chmod", "chown", "ln",
@@ -59,6 +60,11 @@ def _base_command(command: str) -> tuple[str, list[str]]:
     return parts[0].rsplit("/", 1)[-1], parts[1:]
 
 
+def _split_commands(command: str) -> list[str]:
+    """Split a shell string on command separators (conservative)."""
+    return [p.strip() for p in re.split(r"(?:;|&&|\|\||\n|[|&])", command) if p.strip()]
+
+
 def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
     """Return (level, reasons, category) for a tool call. Fail-safe: R2."""
     args = args or {}
@@ -66,6 +72,21 @@ def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
 
     if tool == "ssh_execute":
         command = str(args.get("command", ""))
+        subs = _split_commands(command)
+        if len(subs) > 1:
+            worst = (0, [], f"execute:{_base_command(command)[0] or 'unknown'}")
+            for sub in subs:
+                level, reasons, cat = classify_risk("ssh_execute", {
+                    "command": sub,
+                    "use_sudo": args.get("use_sudo"),
+                    "background": args.get("background"),
+                })
+                if level > worst[0]:
+                    worst = (level, list(reasons), cat)
+                elif level == worst[0] and reasons:
+                    chosen = cat if (cat in _NEVER_GRANT and worst[2] not in _NEVER_GRANT) else worst[2]
+                    worst = (level, worst[1] + reasons, chosen)
+            return worst
         base, rest = _base_command(command)
         category = f"execute:{base or 'unknown'}"
         if args.get("use_sudo") or command.strip().startswith("sudo"):
@@ -129,10 +150,15 @@ def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
             if base == "crontab" and "-l" in rest:
                 return 0, [], category
             return 2, [f"high-risk command: {base}"], category
-        if base in {"docker", "podman"} and rest and rest[0] in {
-            "run", "create", "exec", "rm", "rmi", "build", "pull", "push",
-        }:
-            return 2, [f"docker {rest[0]}"], category
+        if base in {"docker", "podman"} and rest:
+            destructive_docker = (
+                rest[0] in {"run", "create", "exec", "rm", "rmi", "build", "pull", "push"}
+                or "prune" in rest
+                or (rest[0] in {"system", "container", "image", "volume", "network"}
+                    and any(a in {"rm", "rmi", "reset"} for a in rest))
+            )
+            if destructive_docker:
+                return 2, [f"docker destructive: {' '.join(rest[:3])}"], category
         if base in {"apt", "apt-get", "yum", "dnf", "pip", "pip3", "npm"} and any(
             a in {"install", "remove", "uninstall", "upgrade", "update"} for a in rest
         ):
@@ -146,6 +172,23 @@ def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
             for a in rest
         ):
             return 1, ["service state change"], category
+        if base == "systemctl" and any(
+            a in {"mask", "unmask", "daemon-reload", "daemon-reexec", "isolate", "edit"}
+            for a in rest
+        ):
+            return 2, ["systemctl high-risk state change"], category
+        if base == "git" and rest:
+            if rest[0] == "push" and any(
+                a in {"--force", "-f", "--force-with-lease"} or a.startswith("--force")
+                for a in rest
+            ):
+                return 2, ["git force push"], category
+            if rest[0] == "reset" and any(a in {"--hard", "-f"} for a in rest):
+                return 2, ["git reset --hard"], category
+            if rest[0] == "clean" and any(
+                a == "--force" or (a.startswith("-") and "f" in a[1:]) for a in rest
+            ):
+                return 2, ["git clean -f"], category
         if base in _READONLY_COMMANDS:
             return 0, [], category
         return 2, [f"unclassified command: {base or '(empty)'}"], category
