@@ -167,7 +167,7 @@ pip install -e .
 | **BALANCED** | 平衡模式 | 开发环境、个人服务器（默认） | 高 ⭐⭐ |
 | **RELAXED** | 宽松模式 | 测试环境、完全信任的服务器 | 中等 ⭐ |
 
-**各档实际行为对照（实测口径，v2.9.0）**
+**各档实际行为对照（实测口径，v2.9.2）**
 
 | 能力 | strict | balanced（默认） | relaxed |
 |------|--------|------------------|---------|
@@ -656,7 +656,7 @@ ssh-licco 的核心依赖是：
 
 | 指标 | 状态 |
 |------|------|
-| **测试用例** | 479 passed（v2.9.0；其中 1 条符号链接用例需 Windows 开发者模式/管理员权限） |
+| **测试用例** | 514 passed（v2.9.2；其中 1 条符号链接用例需 Windows 开发者模式/管理员权限） |
 | **覆盖率** | 16 个源模块全覆盖 |
 | **测试框架** | pytest + pytest-asyncio |
 
@@ -719,3 +719,7 @@ PyPI 上传、公开安装源码核验，再创建或补齐 GitHub Release。
 ---
 
 ## 📊 版本历史
+
+## Companion Project / 生态协同
+
+- **[ssh-echo](https://github.com/Echoqili/ssh-echo)** — SSH-Echo Desktop Client：基于 Tauri 2 + React 19 + Rust 构建的轻量级桌面 SSH 客户端，集成终端、SFTP、数据库、Docker、MCP 与 AI 能力。命令行/AI 客户端 MCP 后端选本仓库 `ssh-licco`，图形化桌面工作台选 `ssh-echo`。

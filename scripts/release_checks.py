@@ -73,7 +73,7 @@ def stage_missing(dist: Path, staging: Path, version: str) -> int:
     return len(missing)
 
 
-def verify_public(dist: Path, version: str, attempts: int = 6) -> None:
+def verify_public(dist: Path, version: str, attempts: int = 18) -> None:
     expected = {path.name for path in distributions(dist, version)}
     for attempt in range(attempts):
         metadata = fetch_pypi(version)
@@ -81,7 +81,7 @@ def verify_public(dist: Path, version: str, attempts: int = 6) -> None:
         if expected <= published:
             return
         if attempt + 1 < attempts:
-            time.sleep(5)
+            time.sleep(10)
     raise RuntimeError("PyPI does not contain both release distributions")
 
 
