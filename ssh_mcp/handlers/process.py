@@ -7,6 +7,7 @@ import uuid
 
 from mcp.types import TextContent
 
+from ..sandbox import sandbox_mode, wrap_command
 from ..tunnel import Tunnel
 from .connect import handle_connect
 from .context import HandlerContext
@@ -17,6 +18,7 @@ from .utils import ensure_session
 async def handle_process(ctx: HandlerContext, args: dict) -> list[TextContent]:
     """Manage background processes and SSH tunnels."""
     action = args.get("action")
+    _sandbox = sandbox_mode()
 
     session_id = await ensure_session(ctx, args, handle_connect)
     if not session_id:
@@ -44,6 +46,10 @@ async def handle_process(ctx: HandlerContext, args: dict) -> list[TextContent]:
         )]
 
     if action == "start":
+        if _sandbox != "off":
+            return [TextContent(type="text", text=(
+                f"Sandbox mode '{_sandbox}' does not allow background "
+                "process start via ssh_process. Disable SSH_SANDBOX_MODE."))]
         command = args.get("command", "")
         if not command:
             return [TextContent(type="text", text="start requires command")]
@@ -92,6 +98,8 @@ async def handle_process(ctx: HandlerContext, args: dict) -> list[TextContent]:
             return [TextContent(type="text", text=f"Invalid pid: {pid} (must be > 1)")]
 
         cmd = f"kill -{signal} {pid}"
+        if _sandbox != "off":
+            cmd = wrap_command(cmd, _sandbox)
         result = await ctx.session_manager.execute_command(session_id, cmd, timeout=10)
         rc = result.get("exit_code", -1)
         if rc == 0:
@@ -117,6 +125,8 @@ async def handle_process(ctx: HandlerContext, args: dict) -> list[TextContent]:
             return [TextContent(type="text", text=f"Invalid pid: {pid} (must be > 1)")]
 
         cmd = f"ps -p {pid} -o pid,ppid,stat,etime,cmd --no-headers 2>/dev/null"
+        if _sandbox != "off":
+            cmd = wrap_command(cmd, _sandbox)
         result = await ctx.session_manager.execute_command(session_id, cmd, timeout=10)
         rc = result.get("exit_code", -1)
         stdout = (result.get("stdout") or "").strip()
@@ -144,6 +154,8 @@ async def handle_process(ctx: HandlerContext, args: dict) -> list[TextContent]:
             'echo "TASK=$TASK_ID PID=$PID STATUS=$ST CMD=$CMD LOG=$LOG"; '
             "done 2>/dev/null"
         )
+        if _sandbox != "off":
+            cmd = wrap_command(cmd, _sandbox)
         result = await ctx.session_manager.execute_command(session_id, cmd, timeout=15)
         stdout = (result.get("stdout") or "").strip()
         if not stdout:

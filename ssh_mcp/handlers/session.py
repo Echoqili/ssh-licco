@@ -6,6 +6,7 @@ import re
 
 from mcp.types import TextContent
 
+from ..sandbox import sandbox_mode, wrap_command
 from ..security import SecurityError, command_validator
 from .connect import handle_connect
 from .context import HandlerContext
@@ -45,6 +46,7 @@ async def handle_session(ctx: HandlerContext, args: dict) -> list[TextContent]:
         ]
 
     esc = shell_quote
+    _sandbox = sandbox_mode()
 
     if action == "create":
         if not name:
@@ -55,11 +57,11 @@ async def handle_session(ctx: HandlerContext, args: dict) -> list[TextContent]:
             command_validator.validate_command(command)
         except SecurityError as e:
             return [TextContent(type="text", text=f"Command blocked: {str(e)}")]
-
+        exec_command = wrap_command(command, _sandbox) if _sandbox != "off" else command
         if session_type == "tmux":
-            cmd = f"tmux new-session -d -s {name} '{esc(command)}'"
+            cmd = f"tmux new-session -d -s {name} '{esc(exec_command)}'"
         else:
-            cmd = f"screen -dmS {name} bash -lc '{esc(command)}'"
+            cmd = f"screen -dmS {name} bash -lc '{esc(exec_command)}'"
         result = await ctx.session_manager.execute_command(session_id, cmd, timeout=15)
         rc = result.get("exit_code", -1)
         if rc == 0:
@@ -86,12 +88,12 @@ async def handle_session(ctx: HandlerContext, args: dict) -> list[TextContent]:
             command_validator.validate_command(command)
         except SecurityError as e:
             return [TextContent(type="text", text=f"Command blocked: {str(e)}")]
-
+        exec_command = wrap_command(command, _sandbox) if _sandbox != "off" else command
         if session_type == "tmux":
-            cmd = f"tmux send-keys -t {name} '{esc(command)}' Enter"
+            cmd = f"tmux send-keys -t {name} '{esc(exec_command)}' Enter"
         else:
             # 单引号内放真实换行符，screen stuff 会把它当作回车键
-            cmd = f"screen -S {name} -X stuff '{esc(command)}\n'"
+            cmd = f"screen -S {name} -X stuff '{esc(exec_command)}\n'"
         result = await ctx.session_manager.execute_command(session_id, cmd, timeout=15)
         rc = result.get("exit_code", -1)
         output = (
