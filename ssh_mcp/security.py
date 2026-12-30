@@ -74,9 +74,16 @@ def privileged_commands_allowed() -> bool:
 _TRUNCATE_ZERO_RE = re.compile(
     r"\btruncate\b[^;&|\n]*?(?:-s\s*0(?:\s|$)|--size[= ]0(?:\s|$))"
 )
+_RSYNC_DELETE_RE = re.compile(
+    r"\brsync\b[^;&|\n'\"]*\s--del(?:ete)?(?:\b|[-=])"
+)
+_GIT_CLEAN_RE = re.compile(
+    r"\bgit\b[^;&|\n'\"]*\bclean\b[^;&|\n]*(?:--force|-[a-zA-Z]*f[a-zA-Z]*)"
+)
 _INLINE_DELETE_RE = re.compile(
-    r"\b(?:os\.remove|os\.unlink|shutil\.rmtree|fs\.unlink|"
-    r"fs\.rmSync|fs\.rmdirSync)\b|\.unlink\s*\("
+    r"\b(?:os\.remove|os\.unlink|os\.rmdir|os\.removedirs|os\.truncate|"
+    r"shutil\.rmtree|fs\.unlink|fs\.rm|fs\.rmSync|fs\.rmdir|fs\.rmdirSync)\b|"
+    r"\.unlink\s*\("
 )
 
 
@@ -84,7 +91,7 @@ def _contains_rm_command(command: str) -> bool:
     """判断命令中是否调用了删除操作（含 sudo、xargs、bash -c 等包装）。
 
     覆盖 rm/rmdir/unlink、find -delete，以及等效删除手段
-    shred、truncate -s 0、解释器内联代码中的删除调用——
+    shred、truncate -s 0、解释器内联代码中的删除调用、rsync --delete、git clean——
     否则 rm 禁令在 relaxed 模式下可被这些手段绕过。
     """
     try:
@@ -102,6 +109,10 @@ def _contains_rm_command(command: str) -> bool:
     if _FIND_DELETE_RE.search(command):
         return True
     if _TRUNCATE_ZERO_RE.search(command):
+        return True
+    if _RSYNC_DELETE_RE.search(command):
+        return True
+    if _GIT_CLEAN_RE.search(command):
         return True
     return bool(_INLINE_DELETE_RE.search(command))
 
@@ -482,6 +493,26 @@ class CommandValidator:
         (r">\s*/dev/nvme", "raw_disk_redirect"),
         (r">>\s*/dev/sd[a-z]", "raw_disk_redirect"),
         (r">>\s*/dev/nvme", "raw_disk_redirect"),
+        # 凭据路径 / 云元数据：所有级别硬拦，不受 privileged opt-in 影响
+        (r"(?i)/(?:root|home/[^/\s]+)/(?:\.+/?|/+)*\.ssh/", "credential_path"),
+        (r"""(?i)(?:^|[\s=:'"])(?:~|\$HOME|\$\{HOME\})/(?:\.+/?|/+)*\.ssh/""", "credential_path"),
+        (r"""(?i)(?:^|[/\s=:'"])(?:id_rsa|id_ed25519|id_ecdsa|id_dsa)(?:$|[\s'";|&])""", "credential_path"),
+        (r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----", "credential_path"),
+        (r"(?i)\.aws/credentials\b", "credential_path"),
+        (r"(?i)application_default_credentials\.json", "credential_path"),
+        (r"(?i)\.git-credentials\b", "credential_path"),
+        (r"(?i)/etc/(?:g?shadow)\b", "credential_path"),
+        (r"169\.254\.169\.254", "cloud_metadata"),
+        (r"169\.254\.170\.2", "cloud_metadata"),
+        (r"2852039166|0xa9fea9fe", "cloud_metadata"),
+        (r"(?i)%31%36%39%2e%32%35%34%2e%31%36%39%2e%32%35%34", "cloud_metadata"),
+        (r"(?i)fd00:ec2::254", "cloud_metadata"),
+        (r"100\.100\.100\.200", "cloud_metadata"),
+        (r"(?i)metadata\.google\.internal", "cloud_metadata"),
+        (r"(?i)metadata\.tencentyun\.com", "cloud_metadata"),
+        (r"/latest/meta-data/", "cloud_metadata"),
+        (r"/computeMetadata/v1/", "cloud_metadata"),
+        (r"(?i)x-aws-ec2-metadata-token", "cloud_metadata"),
     ]
 
     # 危险关键字
@@ -717,9 +748,9 @@ class CommandValidator:
 
         base_command = cmd_parts[0]
 
-        # 0.5 凭据路径 / 云元数据：所有安全级别（含 relaxed）硬拦，
-        # 与 rm 禁令同级——读私钥不属于"宽松"的范畴。操作者显式
-        # 设置 SSH_ALLOW_PRIVILEGED_COMMANDS=true 才能放开。
+        # 0.5 受限关键字（补充）：凭据路径 / 云元数据硬拦已在第 0 步
+        # check_hard_block 完成，无法通过 SSH_ALLOW_PRIVILEGED_COMMANDS 放开；
+        # 此处 DANGEROUS_KEYWORDS 仅作为可配置的关键字兜底。
         if not privileged_commands_allowed():
             lowered = command.lower()
             for keyword in self.DANGEROUS_KEYWORDS:
@@ -792,17 +823,25 @@ class CommandValidator:
         "/boot/", "/etc/shadow", "/etc/gshadow",
         "/var/spool/cron", "/etc/profile.d",
         ".config/autostart", ".config/systemd",
+        "/etc/ld.so.conf", "/etc/ld.so.preload",
+        "/etc/rc.local", "/etc/init.d",
+        "/etc/passwd", "/etc/group",
+        "/etc/ssh/sshd_config",
+        ".git/hooks", ".local/share/autostart",
     )
     # Shell 启动文件：写入即持久化（下次登录自动执行）。
     _SENSITIVE_WRITE_BASENAMES = {
         ".bashrc", ".bash_profile", ".bash_login", ".bash_aliases",
-        ".profile", ".zshrc", ".zprofile", ".zshenv", ".zlogin",
+        ".bash_logout", ".profile", ".zshrc", ".zprofile", ".zshenv", ".zlogin",
+        ".cshrc", ".tcshrc", ".kshrc", ".login",
         ".pam_environment", "authorized_keys",
+        ".netrc", ".pgpass",
     }
 
     @classmethod
     def _is_sensitive_write_target(cls, target: str) -> bool:
-        target = target.strip("'\"")
+        target = target.strip("'\"").strip()
+        target = re.sub(r"/+", "/", target).replace("/./", "/")
         basename = target.rstrip("/").rsplit("/", 1)[-1]
         if basename in cls._SENSITIVE_WRITE_BASENAMES:
             return True
@@ -924,7 +963,7 @@ class CommandValidator:
             for a in args:
                 if not a.startswith("-") and self._is_sensitive_write_target(a):
                     block(f"sed -i 修改敏感路径 {a}")
-        if base in {"cp", "mv", "install", "ln"}:
+        if base in {"cp", "mv", "install", "ln", "rsync"}:
             dests = [a for a in args if not a.startswith("-")]
             if dests and self._is_sensitive_write_target(dests[-1]):
                 block(f"{base} 写入敏感路径 {dests[-1]}")
@@ -932,6 +971,35 @@ class CommandValidator:
             for a in args:
                 if a.startswith("of=") and self._is_sensitive_write_target(a[3:]):
                     block(f"dd 写入敏感路径 {a[3:]}")
+        if base in {"curl", "wget"}:
+            for i, a in enumerate(args):
+                if a in {"-o", "-O", "--output", "--output-document", "-P", "--directory-prefix"}:
+                    dest = args[i + 1] if i + 1 < len(args) else None
+                elif a.startswith(("--output=", "--output-document=", "--directory-prefix=")):
+                    dest = a.split("=", 1)[1]
+                elif a.startswith(("-o", "-O")) and len(a) > 2:
+                    dest = a[2:]
+                else:
+                    continue
+                if dest and self._is_sensitive_write_target(dest):
+                    block(f"{base} 写入敏感路径 {dest}")
+        if base in {"sed", "awk", "gawk", "mawk", "nawk"}:
+            for m in re.finditer(r"(?:^|[\s;{])(?:w|print)\s*>*\s*['\"]?([^\s;'\"]+)", command):
+                if self._is_sensitive_write_target(m.group(1)):
+                    block(f"{base} 写入敏感路径 {m.group(1)}")
+            if re.search(r"\binplace\b", command):
+                for a in args:
+                    if not a.startswith("-") and self._is_sensitive_write_target(a):
+                        block(f"{base} 原地写入敏感路径 {a}")
+        if base in {"cp", "mv", "install", "ln"}:
+            for i, a in enumerate(args):
+                if a in {"-t", "--target-directory"} and i + 1 < len(args):
+                    if self._is_sensitive_write_target(args[i + 1]):
+                        block(f"{base} 写入敏感路径 {args[i + 1]}")
+                elif a.startswith("--target-directory="):
+                    dest = a.split("=", 1)[1]
+                    if self._is_sensitive_write_target(dest):
+                        block(f"{base} 写入敏感路径 {dest}")
 
     def _find_similar_commands(self, cmd: str) -> list:
         """查找相似的允许命令（用于友好提示）"""

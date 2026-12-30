@@ -145,8 +145,10 @@ def test_relaxed_blocks_credential_paths(command):
 
 
 def test_relaxed_credential_block_operator_opt_in(monkeypatch):
+    # 2026-12-30 fix: credential/metadata hard block cannot be opted out.
     monkeypatch.setenv("SSH_ALLOW_PRIVILEGED_COMMANDS", "true")
-    assert relaxed().validate_command("cat ~/.ssh/id_rsa") is True
+    with pytest.raises(SecurityError):
+        relaxed().validate_command("cat ~/.ssh/id_rsa")
 
 
 def test_relaxed_compound_commands_still_allowed():
