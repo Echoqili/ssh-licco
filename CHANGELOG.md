@@ -4,7 +4,7 @@
 
 ---
 
-## [2.9.2] - 2026-12-27
+## [2.9.2] - 2026-12-30
 
 ### 文档
 
@@ -14,6 +14,27 @@
 - 修正远端 `develop` 缺少 [2.9.1] 条目的疏漏，`master` 与 `develop`
   的 CHANGELOG 现已一致。
 - README 的测试统计与安全档位对照标注更新到当前版本。
+
+### 发版过程记录
+
+- 版本源同步：`VERSION`、`pyproject.toml`、`package.json`/`lock`、
+  `ssh_mcp/__init__.py`、两份 `SKILL.md` 全部为 2.9.2，
+  `sync_version.py --check` 一致性自检通过；发布前全量测试 479 passed
+  （仅 1 条 Windows 符号链接用例受普通用户权限限制）。
+- 提交前 rebase 到最新远端：期间远端新增 CI 安全扫描工作流与 safe
+  分支修复，本次提交以 rebase 方式重放到其上，未覆盖他人改动。
+- 一次推送事故与纠正：首次 `git push` 因远端被其他会话推进而
+  fast-forward 失败，但标签已先指向旧提交（VERSION 仍为 2.9.1）。
+  已取消该次发布的 workflow，删除远端 `v2.9.2` 标签，rebase 重建
+  提交后在正确提交上重新打标签，未产生任何错误版本产物。
+- 提交：`master` 786afe7、`develop` 8a655eb；标签 `v2.9.2` 打在
+  `master` 上并推送，发布工作流随标签触发。
+- 工作流（一次通过，无手动 Re-run）：打包与隔离安装 1m49s、
+  GitHub Release 20s、MCP Registry 11s，全程约 2m20s。
+- 产物：`ssh_licco-2.9.2-py3-none-any.whl`、`ssh_licco-2.9.2.tar.gz`、
+  `ssh-licco-2.9.2.tgz`、`SHA256SUMS`。
+- 三处核对：PyPI JSON 返回 200 且含 2.9.2；GitHub Release 非草稿且
+  四个附件齐全；MCP Registry 发布成功。
 
 ---
 
