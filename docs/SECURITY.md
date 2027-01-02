@@ -134,3 +134,47 @@ MCP Market 的评分依据和刷新时间由平台控制；本地测试通过不
 `SSH_APPROVAL_MODE=off|high-risk|all-writes`（默认 `high-risk`），
 `SSH_APPROVAL_TIMEOUT` 默认 120 秒。批准/拒绝全部进审计日志。
 调用方传入的 `confirm_dangerous` 不构成授权。
+
+## 配置层级与拦截顺序
+
+排查「为什么配了开关还是被拦」时，先按这条链路定位层级，再改对应层的开关。
+
+### 连接参数的来源优先级
+
+| 优先级 | 来源 | 说明 |
+|--------|------|------|
+| 1 | 工具调用显式参数 | `ssh_connect(host=..., username=...)` |
+| 2 | `hosts.json` 条目 | `ssh_connect(name="prod-01")`，新增条目需重载 MCP 会话 |
+| 3 | 环境变量 | `SSH_HOST` 等，作为兜底 |
+
+`sudo_password` 是唯一逐级回退的字段（参数 → hosts.json → 环境变量）。
+`SSH_FORCE_ENV_CONFIG` 目前只被读入内部配置、尚未参与合并逻辑（预留），
+不能用来覆盖 `hosts.json`。
+
+### 拦截顺序（前面的层命中后不再往下走）
+
+1. **硬拦截（无开关）**：灾难命令（`rm -rf` 绝对路径、`mkfs`、`dd` 覆盘、
+   fork bomb）、rm 家族与等效删除、凭据路径与云元数据地址。
+2. **命令策略层**：`SSH_SECURITY_LEVEL` 决定白名单/黑名单判定。
+3. **操作者例外层**：`SSH_EXTRA_ALLOWED_COMMANDS` 只补充「未知命令」；
+   `SSH_ALLOW_PRIVILEGED_COMMANDS=true` 才放开内置默认禁止项
+   （内联代码、特权容器、监听端口、电源命令、凭据路径）。
+4. **人工审批层**：`SSH_APPROVAL_MODE` 要求对 R2 高危操作批准。
+5. **沙盒层**：`SSH_SANDBOX_MODE` 用 bubblewrap / systemd-run 包裹命令。
+6. **远端账号权限**：最终边界，取决于登录账号本身的系统权限。
+
+### 三个常见误配
+
+- **白名单加了命令仍被拦**：命中的是第 1 层硬拦截或第 3 层的默认禁止项，
+  `SSH_EXTRA_ALLOWED_COMMANDS` 对这两层无效。
+  rm 家族只能靠 `SSH_FORBID_RM_COMMANDS=false` 放开；
+  内联代码、特权容器、凭据路径只能靠 `SSH_ALLOW_PRIVILEGED_COMMANDS=true`。
+- **靠降档绕过限制**：`relaxed` 只放松第 2 层命令策略，第 1、4、5 层照旧生效。
+- **只调了总会话上限**：`SSH_MAX_SESSIONS`（默认 20）与
+  `SSH_MAX_SESSIONS_PER_HOST`（默认 5）互不联动，单主机上限需单独设置。
+
+### 主机密钥文件
+
+不支持用环境变量指定 `known_hosts` 文件（`SSH_KNOWN_HOSTS` 未实现），
+请用 `ssh_connect(known_hosts_path=...)` 工具参数；弱化校验收仍受
+`SSH_ALLOW_ACCEPT_NEW_HOST_KEY=true` 的操作者授权约束。
