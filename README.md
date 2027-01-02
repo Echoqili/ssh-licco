@@ -488,35 +488,92 @@ AI：调用 ssh_file_transfer(direction="delete", remote_paths=[...], recursive=
 
 > 下表是仓库内唯一的环境变量说明。**注意**：
 > - `SSH_RATE_LIMIT` 是 **bool** 总开关（true/false），`SSH_RATE_LIMIT_MAX` 才是次数上限，两者分开配置
-> - 主机密钥检查（strict_host_key_checking）**不通过 env 配置**，请用 `ssh_connect` 工具参数或 `hosts.json`
+> - 主机密钥检查（strict_host_key_checking）**不通过 env 配置**，请用 `ssh_connect(known_hosts_path=...)` 工具参数或 `hosts.json`
 > - `SSH_FORBID_RM_COMMANDS=true`（默认）会让命令删除直接硬拦截，删除备份确认与路径校验仅在关闭该开关后生效；SFTP `delete` 不受该开关影响
 
-| 分类 | 变量 | 默认 | 说明 |
-|------|------|------|------|
-| **安全** | `SSH_SECURITY_LEVEL` | `balanced` | 安全级别：`strict` / `balanced` / `relaxed` |
-|  | `SSH_BASE_DIR` | `/home` | Unix 远程 SFTP 路径校验基目录 |
-|  | `SSH_LOCAL_BASE_DIR` | 当前工作目录 | 本地文件上传源与下载目标的允许目录 |
-|  | `SSH_EXTRA_ALLOWED_COMMANDS` | (空) | 额外允许的命令（逗号分隔） |
-|  | `SSH_AUDIT_LOG_PATH` | `~/.ssh-licco/audit.log` | 审计日志路径（脱敏、0600、轮转）；设 `off` 关闭 |
-|  | `SSH_ALLOW_PRIVILEGED_COMMANDS` | `false` | 操作者放开内联代码/特权容器/凭据路径等默认禁止能力 |
-|  | `SSH_ALLOW_ACCEPT_NEW_HOST_KEY` | `false` | 操作者允许调用方弱化主机密钥校验 |
-|  | `SSH_ALLOW_SAVE_CONFIG` | `false` | 操作者允许 `save_config` 明文保存密码到本地配置 |
-|  | `SSH_APPROVAL_MODE` | `high-risk` | 人工审批：`off` / `high-risk`（高危操作需批准）/ `all-writes` |
-|  | `SSH_APPROVAL_TIMEOUT` | `120` | 等待人工批准秒数，超时拒绝；最小 5 |
-|  | `SSH_APPROVAL_OPEN_BROWSER` | `true` | 本地审批页是否自动打开浏览器；`false`/`0`/`no`/`off` 关闭 |
-|  | `SSH_SANDBOX_MODE` | `off` | 远程命令沙盒：`off` / `readonly` / `limited`（见 docs/sandbox.md） |
-| **删除策略** | `SSH_FORBID_RM_COMMANDS` | `true` | 全局禁止 `rm`/`rmdir`/`unlink`/`find -delete`（含 sudo、xargs、bash -c 包装），与安全级别和确认参数无关 |
-| **限流** | `SSH_RATE_LIMIT` | `true` | 限流总开关（bool） |
-|  | `SSH_RATE_LIMIT_MAX` | `30` | 限流次数上限 |
-|  | `SSH_RATE_LIMIT_WINDOW` | `60` | 限流窗口（秒） |
-| **硬拦截** | *(无 env)* | — | `rm -rf` 绝对路径、`mkfs`、`dd` 覆盘、fork bomb 等零配置零绕过 |
-| **连接默认** | `SSH_HOST` / `SSH_PORT` / `SSH_USER` / `SSH_PASSWORD` | `127.0.0.1` / `22` / `root` / (空) | 单 host 模式默认连接参数 |
-|  | `SSH_TIMEOUT` | `60` | 连接超时（秒） |
-|  | `SSH_KEEPALIVE_INTERVAL` | `30` | keepalive 间隔（秒） |
-|  | `SSH_SESSION_TIMEOUT` | `7200` | 会话超时（秒） |
-|  | `SSH_CLIENT_TYPE` | `paramiko` | SSH 客户端实现：仅 `paramiko` / `asyncssh` |
-|  | `SSH_FORCE_ENV_CONFIG` | `false` | 强制 env 配置覆盖 hosts.json |
-|  | `SSH_SUDO_PASSWORD` | (空) | sudo 密码，配合 `use_sudo=true` 走 `sudo -S` |
+#### 连接与会话
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `SSH_HOST` / `SSH_PORT` / `SSH_USER` / `SSH_PASSWORD` | `127.0.0.1` / `22` / `root` / (空) | 单 host 模式默认连接参数；只有设置了 `SSH_HOST` 时整套才生效 |
+| `SSH_TIMEOUT` | `60` | 连接超时（秒） |
+| `SSH_KEEPALIVE_INTERVAL` | `30` | keepalive 间隔（秒） |
+| `SSH_SESSION_TIMEOUT` | `7200` | 会话空转超时（秒） |
+| `SSH_CLIENT_TYPE` | `paramiko` | SSH 客户端实现：`paramiko` / `asyncssh` |
+| `SSH_SUDO_PASSWORD` | (空) | sudo 密码，配合 `use_sudo=true` 走 `sudo -S` |
+| `SSH_MAX_SESSIONS` | `20` | 全局并发会话上限（应用层限制，独立于 sshd `MaxSessions`） |
+| `SSH_MAX_SESSIONS_PER_HOST` | `5` | 单主机并发会话上限；**与上一项互不联动**，只改总上限不会放松单主机 |
+
+#### 限流
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `SSH_RATE_LIMIT` | `true` | 限流总开关（bool） |
+| `SSH_RATE_LIMIT_MAX` | `30` | 窗口内请求次数上限 |
+| `SSH_RATE_LIMIT_WINDOW` | `60` | 限流窗口（秒） |
+
+#### 三层防护：命令策略 / 人工审批 / 沙盒
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `SSH_SECURITY_LEVEL` | `balanced` | 命令策略档位：`strict` / `balanced` / `relaxed` |
+| `SSH_EXTRA_ALLOWED_COMMANDS` | (空) | 白名单追加命令（逗号分隔）；**只对「未知命令」生效**，挡不住默认禁止项与 rm 家族 |
+| `SSH_ALLOW_PRIVILEGED_COMMANDS` | `false` | 操作者放开默认禁止能力：内联代码、特权容器、监听端口、电源命令、凭据路径 |
+| `SSH_FORBID_RM_COMMANDS` | `true` | 全局禁止 `rm`/`rmdir`/`unlink`/`find -delete`/等效删除，与安全级别、审批、确认参数均无关 |
+| `SSH_APPROVAL_MODE` | `high-risk` | 人工审批：`off` / `high-risk`（高危需批准）/ `all-writes` |
+| `SSH_APPROVAL_TIMEOUT` | `120` | 等待人工批准秒数，超时拒绝；最小 5，非法值回落 120 |
+| `SSH_APPROVAL_OPEN_BROWSER` | `true` | 本地审批页是否自动打开浏览器；`false`/`0`/`no`/`off` 关闭 |
+| `SSH_SANDBOX_MODE` | `off` | 远程命令沙盒：`off` / `readonly` / `limited`（见 docs/sandbox.md） |
+| `SSH_SANDBOX_ENGINE` | `auto` | 沙盒引擎：`auto` / `bwrap` / `systemd-run`（`auto` 按远端可用性选择，两者都缺则拒绝裸跑） |
+
+#### 路径与文件
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `SSH_BASE_DIR` | `/home` | **远程** SFTP 路径校验基目录（注意：名字里没有 remote，别与下一项混淆） |
+| `SSH_LOCAL_BASE_DIR` | 当前工作目录 | **本地**文件上传源与下载目标的允许目录 |
+| `SSH_ALLOW_SAVE_CONFIG` | `false` | 操作者允许 `save_config` 明文保存密码到 `hosts.json` |
+
+#### 审计与主机密钥
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `SSH_AUDIT_LOG_PATH` | `~/.ssh-licco/audit.log` | 审计日志路径（脱敏、0600、轮转）；设 `off` 关闭 |
+| `SSH_ALLOW_ACCEPT_NEW_HOST_KEY` | `false` | 操作者允许调用方弱化主机密钥校验 |
+
+#### 无开关的硬拦截
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| *(无 env)* | — | `rm -rf` 绝对路径、`mkfs`、`dd` 覆盘、fork bomb 等零配置零绕过 |
+
+#### 🔀 配置来源与优先级
+
+连接参数有三条来源，**按顺序命中即止**，后者不会覆盖前者：
+
+| 优先级 | 来源 | 示例 | 说明 |
+|--------|------|------|------|
+| 1 | 工具调用参数 | `ssh_connect(host="10.0.0.5", username="ops")` | 显式参数优先级最高 |
+| 2 | `hosts.json` 条目 | `ssh_connect(name="prod-01")` | 新增条目后需重载 MCP 会话才可见 |
+| 3 | 环境变量 | `SSH_HOST` / `SSH_USER` / … | 兜底，仅在设置了 `SSH_HOST` 时整套生效 |
+
+`sudo_password` 是唯一按「参数 → hosts.json → 环境变量」逐级回退的字段。
+`SSH_FORCE_ENV_CONFIG` 目前只被读入内部配置、尚未参与合并逻辑（预留开关），不要依赖它覆盖 `hosts.json`。
+
+#### 🧱 三层防护的拦截顺序
+
+一条命令从下发到执行，依次经过：
+
+1. **硬拦截**（无开关）：灾难命令、rm 家族与等效删除、凭据路径 —— 直接拒绝，没有确认参数可以绕过（删除类需 `SSH_FORBID_RM_COMMANDS=false`）。
+2. **命令策略层**：`SSH_SECURITY_LEVEL` 判定白名单/黑名单；`SSH_EXTRA_ALLOWED_COMMANDS` 只补充「未知命令」，`SSH_ALLOW_PRIVILEGED_COMMANDS` 才放开内置默认禁止项。
+3. **人工审批层**：`SSH_APPROVAL_MODE` 对 R2 高危操作要求操作者批准，超时即拒绝。
+4. **沙盒层**：`SSH_SANDBOX_MODE` 用 bubblewrap / systemd-run 包裹远程命令。
+5. **远端账号权限**：最终边界，由登录账号自身的系统权限决定。
+
+两个最常见的误配：
+
+- **把命令加进 `SSH_EXTRA_ALLOWED_COMMANDS` 却仍被拦**：命中的是硬拦截或默认禁止项，白名单对这两层无效 —— rm 家族只能关 `SSH_FORBID_RM_COMMANDS`，内联代码/特权容器等只能开 `SSH_ALLOW_PRIVILEGED_COMMANDS`。
+- **想靠降档解决问题**：`relaxed` 只放松命令策略层，硬拦截、审批、沙盒照样生效。
 
 ---
 
