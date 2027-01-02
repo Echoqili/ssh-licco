@@ -154,7 +154,8 @@ def test_approval_page_key_elements():
     assert 'class="badge r2"' in page
     assert ">R2<" in page
     assert 'class="chip"' in page
-    assert "high-risk command: kill" in page
+    assert "高危命令：kill" in page
+    assert "high-risk command: kill" not in page
     assert "&lt;b&gt;x&lt;/b&gt;" in page
     assert "<b>x</b>" not in page
     assert 'class="summary"' in page
@@ -174,6 +175,87 @@ def test_approval_page_key_elements():
     assert ">R1<" in r1
     assert "已过期，自动拒绝" in page
     assert "disabled=true" in page
+    assert 'id="expired-banner"' in page
+    assert "urgent" in page
+
+
+def test_approval_page_structured_summary():
+    page = ApprovalManager._page_html(
+        'ssh_execute {"name": "prod", "host": "10.0.0.8", '
+        '"command": "kill -9 1", "timeout": 30, "use_sudo": true}',
+        2,
+        ["high-risk command: kill"],
+        "execute:kill",
+        "tok",
+    )
+    assert 'class="op-detail"' in page
+    assert 'class="tag tag-tool"' in page
+    assert "ssh_execute" in page
+    assert 'class="tag tag-host"' in page
+    assert "prod" in page
+    assert "10.0.0.8" in page
+    assert 'class="command"' in page
+    assert "kill -9 1" in page
+    assert 'class="params"' in page
+    assert "超时" in page
+    assert ">30<" in page
+    assert "use_sudo" in page
+    assert "true" in page
+    # structured view should not dump the raw summary JSON blob
+    assert 'class="summary"' not in page
+    assert '{"name": "prod"' not in page
+
+
+def test_approval_page_summary_parse_fallback():
+    raw = "not a tool json summary"
+    page = ApprovalManager._page_html(
+        raw, 2, ["policy"], "execute:kill", "tok"
+    )
+    assert 'class="summary"' in page
+    assert raw in page
+    assert 'class="command"' not in page
+    truncated = ApprovalManager._page_html(
+        'ssh_execute {"command": "kill',
+        2,
+        ["high-risk command: kill"],
+        "execute:kill",
+        "tok",
+    )
+    assert 'class="summary"' in truncated
+    assert "ssh_execute {&quot;command&quot;: &quot;kill" in truncated
+
+
+def test_approval_page_reasons_chinese():
+    page = ApprovalManager._page_html(
+        'ssh_execute {"command": "mystery"}',
+        2,
+        [
+            "unclassified command: mysterycmd",
+            "sudo execution",
+            "high-risk command: kill",
+            "credential path access",
+            "write to persistence location",
+            "persistence-write",
+            "python inline code execution",
+            "inline code",
+            "totally unknown reason xyz",
+        ],
+        "execute:unknown",
+        "tok",
+    )
+    assert "未分类命令：mysterycmd" in page
+    assert "sudo 执行" in page
+    assert "高危命令：kill" in page
+    assert "访问凭据路径" in page
+    assert "写入持久化位置" in page
+    assert "python 内联代码执行" in page
+    assert "内联代码" in page
+    assert "totally unknown reason xyz" in page
+    assert "unclassified command: mysterycmd" not in page
+    assert "sudo execution" not in page
+    assert "high-risk command: kill" not in page
+    assert "credential path access" not in page
+    assert "write to persistence location" not in page
 
 
 def test_approval_page_custom_timeout():
