@@ -174,6 +174,13 @@ class SSHMCPServer:
         self._rate_limit_window = int(os.getenv("SSH_RATE_LIMIT_WINDOW", "60"))
         self._command_timestamps: list[float] = []
 
+        # SSH_FORCE_ENV_CONFIG 仍为预留开关：仅记录提示，不做任何覆盖
+        if os.getenv("SSH_FORCE_ENV_CONFIG", "false").lower() == "true":
+            self._logger.warning(
+                "SSH_FORCE_ENV_CONFIG is reserved and not implemented; "
+                "hosts.json entries still take precedence over env vars."
+            )
+
         # 活动的 SSH 本地端口转发隧道: local_port -> Tunnel
         self._tunnels: dict[int, "Tunnel"] = {}
 

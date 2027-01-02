@@ -211,7 +211,8 @@ async def handle_connect(ctx: HandlerContext, args: dict) -> list[TextContent]:
                 "Host key verification failed. To fix:\n"
                 f"1. Recommended: run `ssh-keyscan -p {config.port} {config.host} >> ~/.ssh/known_hosts` and retry.\n"
                 "2. First-time trusted host: call `ssh_connect` with `accept_new_host_key=true` to save the host key.\n"
-                "3. Custom known_hosts file: set `SSH_KNOWN_HOSTS` in your MCP env."
+                "3. Custom known_hosts file: pass `known_hosts_path` to `ssh_connect` "
+                "(no env var is read for this)."
             )
         else:
             hint = (
