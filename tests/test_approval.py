@@ -197,10 +197,10 @@ def test_approval_page_structured_summary():
     assert 'class="command"' in page
     assert "kill -9 1" in page
     assert 'class="params"' in page
-    assert "超时" in page
+    assert "执行超时（秒）" in page
     assert ">30<" in page
-    assert "use_sudo" in page
-    assert "true" in page
+    assert "sudo 提权" in page
+    assert ">是<" in page
     # structured view should not dump the raw summary JSON blob
     assert 'class="summary"' not in page
     assert '{"name": "prod"' not in page
@@ -269,7 +269,7 @@ def test_approval_page_custom_timeout():
     )
     assert '<span id="sec">45</span>' in page
     assert "var left=45;" in page
-    assert "剩余 <span id=\"sec\">45</span> 秒" in page
+    assert "审批剩余 <span id=\"sec\">45</span> 秒" in page
     assert "var left=120;" not in page
     assert '<span id="sec">120</span>' not in page
     assert "已过期，自动拒绝" in page
