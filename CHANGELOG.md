@@ -33,8 +33,9 @@
   文档整理。
 - 版本号纠偏：该批改动最初被按次版本号发布为 2.11.0，经确认属修复/优化
   性质，改回补丁号 2.10.1：删除 GitHub Release 与 `v2.11.0` 标签，以
-  `v2.10.1` 重新发布；PyPI 上的 2.11.0 文件需在网页端 yank（隐藏）后
-  不再作为默认安装版本，两者代码内容一致。
+  `v2.10.1` 重新发布。PyPI 上的 2.11.0 先 yank 隐藏、随后删除文件，
+  现已无法安装（`pip install ssh-licco==2.11.0` 报 `No matching distribution`）；
+  PyPI `latest` 与默认安装版本均为 2.10.1，两者代码内容一致。
 - 版本源同步：`VERSION`、`pyproject.toml`、`package.json`/`lock`、
   `ssh_mcp/__init__.py`、两份 `SKILL.md` 全部为 2.10.1，`sync_version.py --check`
   通过；发布前全量测试 524 passed（仅 1 条 Windows 符号链接用例受权限限制）。
