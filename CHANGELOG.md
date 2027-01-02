@@ -19,6 +19,24 @@
 - README 补充审批超时配置说明与三种注入方式（env / JSON / 命令行示例）。
 - 测试统计更新为 518 passed。
 
+### 发版过程记录
+
+- 升版依据：本次为向后兼容的功能新增（审批页重设计 + 新环境变量），
+  按语义化版本从 2.9.2 升次版本号到 2.10.0。
+- 版本源同步：`VERSION`、`pyproject.toml`、`package.json`/`lock`、
+  `ssh_mcp/__init__.py`、两份 `SKILL.md` 全部为 2.10.0，
+  `sync_version.py --check` 通过；发布前全量测试 518 passed（仅 1 条
+  Windows 符号链接用例受普通用户权限限制）。
+- 提交：`master` cd5b637、`develop` 120a865、`safe` af64969；推送前
+  再次 fetch 核对远端未变动，三分支均为快进推送，未覆盖他人提交。
+- 标签：`v2.10.0` 打在 `master` 上并推送，发布工作流随标签触发。
+- 工作流（一次通过，无手动 Re-run）：打包与隔离安装 114s、
+  GitHub Release 17s、MCP Registry 8s，全程约 2m20s。
+- 产物：`ssh_licco-2.10.0-py3-none-any.whl`、`ssh_licco-2.10.0.tar.gz`、
+  `ssh-licco-2.10.0.tgz`、`SHA256SUMS`。
+- 三处核对：PyPI JSON 返回 200 且含 2.10.0；GitHub Release 非草稿且
+  四个附件齐全；MCP Registry 发布成功。
+
 ---
 
 ## [2.9.2] - 2026-12-30
