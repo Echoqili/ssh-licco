@@ -15,6 +15,19 @@
 - 操作者做出判定后，页面显示「已批准」/「已拒绝」并自动关闭标签页，
   无需手动关闭。
 
+### 发版过程记录
+
+- 升版依据：纯 UI 文案与交互优化，按补丁号从 2.10.1 升到 2.10.2。
+- 版本源同步：6 处版本源一致（`sync_version.py --check` 通过），发布前
+  全量测试 524 passed（仅 1 条 Windows 符号链接用例受权限限制）。
+- 提交：`master` faf8f39、`develop` 637b41a、`safe` a8a676c；推送前
+  fetch 核对远端未变动，均为快进推送。
+- 标签：`v2.10.2` 打在 `master` 上并推送，工作流一次通过
+  （打包 121s、Release 21s、Registry 7s）。
+- 产物：wheel、sdist、npm tgz、SHA256SUMS 四件齐全。
+- 三处核对：PyPI JSON 含 2.10.2 且 `latest` 指向 2.10.2；GitHub Release
+  非草稿、4 个附件；MCP Registry 发布成功。
+
 ---
 
 ## [2.10.1] - 2027-01-02
