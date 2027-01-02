@@ -256,6 +256,32 @@ mv /path/to/junk /tmp/.trash_$(date +%s)/
 
 日常巡检用 `-sandbox` 条目，部署类操作才用管理员条目。部署步骤与 7 项验收清单见 [沙盒部署指南](docs/sandbox.md) 与 [新手指南 · 第八节](docs/BEGINNER_GUIDE.md)。
 
+### 审核配置
+
+高危操作默认需要操作者批准。客户端支持 MCP elicitation 时弹出确认；否则打开本地一次性审批页（URL 只出现在服务端 stderr）。超时或拒绝均不执行。审批页倒计时与 `SSH_APPROVAL_TIMEOUT` 一致，到 0 后显示「已过期，自动拒绝」并禁用批准/拒绝按钮。
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `SSH_APPROVAL_MODE` | `high-risk` | `off` 关闭审批；`high-risk` 仅 R2 高危操作需批准；`all-writes` 写操作（R1+R2）均需批准 |
+| `SSH_APPROVAL_TIMEOUT` | `120` | 等待批准的秒数，超时自动拒绝。最小 5 秒；非法值回退为 120 |
+| `SSH_APPROVAL_OPEN_BROWSER` | `true` | 降级到本地审批页时是否自动打开浏览器。设为 `false` / `0` / `no` / `off` 则只把 URL 打到 stderr |
+
+**Linux/Mac 示例**：
+```bash
+export SSH_APPROVAL_MODE="high-risk"
+export SSH_APPROVAL_TIMEOUT="60"
+export SSH_APPROVAL_OPEN_BROWSER="true"
+```
+
+**MCP 配置 `env` 示例**：
+```json
+{
+  "SSH_APPROVAL_MODE": "high-risk",
+  "SSH_APPROVAL_TIMEOUT": "60",
+  "SSH_APPROVAL_OPEN_BROWSER": "true"
+}
+```
+
 ---
 
 ## 🛠️ 可用工具（v2.9.0 维持 9 个；v2.1.0 曾增加的 3 个审批工具因流程闭环风险已下线）
@@ -476,7 +502,8 @@ AI：调用 ssh_file_transfer(direction="delete", remote_paths=[...], recursive=
 |  | `SSH_ALLOW_ACCEPT_NEW_HOST_KEY` | `false` | 操作者允许调用方弱化主机密钥校验 |
 |  | `SSH_ALLOW_SAVE_CONFIG` | `false` | 操作者允许 `save_config` 明文保存密码到本地配置 |
 |  | `SSH_APPROVAL_MODE` | `high-risk` | 人工审批：`off` / `high-risk`（高危操作需批准）/ `all-writes` |
-|  | `SSH_APPROVAL_TIMEOUT` | `120` | 等待人工批准秒数，超时拒绝 |
+|  | `SSH_APPROVAL_TIMEOUT` | `120` | 等待人工批准秒数，超时拒绝；最小 5 |
+|  | `SSH_APPROVAL_OPEN_BROWSER` | `true` | 本地审批页是否自动打开浏览器；`false`/`0`/`no`/`off` 关闭 |
 |  | `SSH_SANDBOX_MODE` | `off` | 远程命令沙盒：`off` / `readonly` / `limited`（见 docs/sandbox.md） |
 | **删除策略** | `SSH_FORBID_RM_COMMANDS` | `true` | 全局禁止 `rm`/`rmdir`/`unlink`/`find -delete`（含 sudo、xargs、bash -c 包装），与安全级别和确认参数无关 |
 | **限流** | `SSH_RATE_LIMIT` | `true` | 限流总开关（bool） |

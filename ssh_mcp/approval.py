@@ -366,7 +366,7 @@ class ApprovalManager:
         token = secrets.token_urlsafe(24)
         outcome: dict[str, Any] = {}
         done = threading.Event()
-        page = self._page_html(summary, level, reasons, category, token)
+        page = self._page_html(summary, level, reasons, category, token, self.timeout)
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *a):  # keep stderr clean
@@ -420,18 +420,120 @@ class ApprovalManager:
         return (bool(outcome.get("approved")), bool(outcome.get("grant")))
 
     @staticmethod
-    def _page_html(summary, level, reasons, category, token) -> str:
-        grant_box = "" if category in _NEVER_GRANT else (
-            '<label><input type="checkbox" name="grant"> '
-            "Allow this category for the rest of the session</label><br>"
+    def _risk_badge_class(level: int) -> str:
+        if level >= 2:
+            return "r2"
+        if level == 1:
+            return "r1"
+        return "r0"
+
+    @staticmethod
+    def _reason_chips(reasons) -> str:
+        items = list(reasons) if reasons else ["policy"]
+        return "".join(
+            f'<span class="chip">{html.escape(str(item))}</span>'
+            for item in items
         )
-        return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
-<title>ssh-licco approval</title></head><body>
-<h2>Approve high-risk operation (R{level})?</h2>
-<p><b>Reasons:</b> {html.escape(', '.join(reasons) or 'policy')}</p>
-<pre>{html.escape(summary)}</pre>
-<form method="post" action="/approve/{token}">
+
+    @staticmethod
+    def _page_html(summary, level, reasons, category, token, timeout=120) -> str:
+        grant_box = "" if category in _NEVER_GRANT else (
+            '<label class="grant-card">'
+            '<input type="checkbox" name="grant">'
+            "<span>本次会话内同类操作免审</span>"
+            "</label>"
+        )
+        badge_class = ApprovalManager._risk_badge_class(int(level))
+        chips = ApprovalManager._reason_chips(reasons)
+        safe_summary = html.escape(summary)
+        safe_token = html.escape(token, quote=True)
+        safe_level = html.escape(str(level))
+        try:
+            timeout_sec = int(timeout)
+        except (TypeError, ValueError):
+            timeout_sec = 120
+        if timeout_sec < 1:
+            timeout_sec = 120
+        css = """
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{min-height:100vh;background:#0b0f14;color:#e6edf3;
+font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif;
+display:flex;justify-content:center;align-items:flex-start;padding:24px 16px}
+.wrap{width:100%;max-width:640px}
+.card{background:#12181f;border:1px solid #243040;border-radius:12px;padding:24px;
+box-shadow:0 12px 40px rgba(0,0,0,.45)}
+.badge{display:inline-block;font-weight:700;letter-spacing:.04em;padding:6px 14px;
+border-radius:999px;font-size:15px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.badge.r2{background:#7f1d1d;color:#fecaca;border:1px solid #ef4444}
+.badge.r1{background:#78350f;color:#fde68a;border:1px solid #f59e0b}
+.badge.r0{background:#1e293b;color:#cbd5e1;border:1px solid #64748b}
+h1{margin:14px 0 16px;font-size:22px;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.chip{background:#1c2633;border:1px solid #334155;color:#cbd5e1;border-radius:999px;
+padding:4px 10px;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre.summary{margin:0 0 20px;padding:14px;background:#070b10;border:1px solid #1f2a37;
+border-radius:8px;color:#86efac;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;
+overflow-x:hidden;overflow-y:auto;max-height:240px}
+.grant-card{display:flex;align-items:center;gap:10px;padding:12px 14px;margin-bottom:16px;
+background:#0f1720;border:1px solid #2a3a4d;border-radius:8px;cursor:pointer}
+.grant-card input{width:18px;height:18px;accent-color:#22c55e;flex:0 0 auto}
+.actions{display:flex;gap:12px}
+.btn{flex:1;font-size:16px;font-weight:700;padding:14px 16px;border-radius:8px;cursor:pointer}
+.btn.approve{background:#16a34a;color:#fff;border:1px solid #16a34a}
+.btn.deny{background:transparent;color:#f87171;border:2px solid #ef4444}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.meta{margin-top:16px;color:#94a3b8;font-size:12px;line-height:1.7}
+.countdown{color:#fbbf24;font-variant-numeric:tabular-nums;margin:0 0 6px}
+@media (max-width:640px){.card{padding:18px}.actions{flex-direction:column}h1{font-size:20px}}
+"""
+        js = f"""
+(function(){{
+  var left={timeout_sec};
+  var el=document.getElementById("sec");
+  var box=document.getElementById("countdown");
+  if(!el)return;
+  var t=setInterval(function(){{
+    left-=1;
+    if(left<=0){{
+      el.textContent="0";
+      if(box)box.textContent="已过期，自动拒绝";
+      var buttons=document.querySelectorAll("button");
+      for(var i=0;i<buttons.length;i++)buttons[i].disabled=true;
+      clearInterval(t);
+      return;
+    }}
+    el.textContent=String(left);
+  }},1000);
+}})();
+"""
+        return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>高危操作审核</title>
+<style>{css}</style>
+</head>
+<body>
+<main class="wrap">
+<section class="card">
+<div class="badge {badge_class}">R{safe_level}</div>
+<h1>高危操作审核</h1>
+<div class="chips">{chips}</div>
+<pre class="summary">{safe_summary}</pre>
+<form method="post" action="/approve/{safe_token}">
 {grant_box}
-<button name="decision" value="deny" autofocus>Deny</button>
-<button name="decision" value="approve">Approve</button>
-</form></body></html>"""
+<div class="actions">
+<button class="btn deny" type="submit" name="decision" value="deny" autofocus>拒绝</button>
+<button class="btn approve" type="submit" name="decision" value="approve">批准</button>
+</div>
+</form>
+<p class="meta countdown" id="countdown">剩余 <span id="sec">{timeout_sec}</span> 秒</p>
+<p class="meta">链接一次性 · 超时自动拒绝 · AI 无法自行批准</p>
+</section>
+</main>
+<script>{js}</script>
+</body>
+</html>"""
