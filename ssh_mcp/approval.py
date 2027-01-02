@@ -514,12 +514,157 @@ class ApprovalManager:
             return "r1"
         return "r0"
 
+    _REASON_ZH_EXACT = {
+        "sudo execution": "sudo 执行",
+        "background task": "后台任务",
+        "credential path access": "访问凭据路径",
+        "write to persistence location": "写入持久化位置",
+        "persistence-write": "写入持久化位置",
+        "package management": "软件包管理",
+        "writes to remote filesystem": "写入远程文件系统",
+        "in-place edit": "原地编辑",
+        "service state change": "服务状态变更",
+        "systemctl high-risk state change": "systemctl 高危状态变更",
+        "git force push": "git 强制推送",
+        "git reset --hard": "git 强制重置",
+        "git clean -f": "git 强制清理",
+        "connect to a new host": "连接新主机",
+        "persist host credentials": "持久化主机凭据",
+        "save private key to disk": "将私钥保存到磁盘",
+        "policy": "策略要求",
+        "inline code": "内联代码",
+        "unclassified command": "未分类命令",
+        "high-risk command": "高危命令",
+        "unclassified tool": "未分类工具",
+    }
+    _REASON_ZH_PREFIXES = (
+        ("unclassified command:", "未分类命令"),
+        ("high-risk command:", "高危命令"),
+        ("unclassified tool:", "未分类工具"),
+        ("equivalent deletion:", "等效删除"),
+        ("compose destructive:", "compose 破坏性操作"),
+        ("compose state change:", "compose 状态变更"),
+        ("docker destructive:", "docker 破坏性操作"),
+        ("file ", "文件操作："),
+        ("host ", "主机操作："),
+        ("docker ", "docker 操作："),
+        ("session ", "会话操作："),
+        ("process ", "进程操作："),
+    )
+
+    @staticmethod
+    def _reason_zh(reason) -> str:
+        text = str(reason)
+        mapped = ApprovalManager._REASON_ZH_EXACT.get(text)
+        if mapped:
+            return mapped
+        for prefix, zh in ApprovalManager._REASON_ZH_PREFIXES:
+            if text.startswith(prefix):
+                rest = text[len(prefix):].strip()
+                if prefix.endswith(" "):
+                    return f"{zh}{rest}" if rest else zh.rstrip("：")
+                return f"{zh}：{rest}" if rest else zh
+        if text.endswith(" inline code execution"):
+            base = text[: -len(" inline code execution")].strip()
+            return f"{base} 内联代码执行" if base else "内联代码执行"
+        if "inline code" in text:
+            return text.replace("inline code execution", "内联代码执行").replace(
+                "inline code", "内联代码"
+            )
+        if "persistence-write" in text:
+            return text.replace("persistence-write", "写入持久化位置")
+        return text
+
     @staticmethod
     def _reason_chips(reasons) -> str:
         items = list(reasons) if reasons else ["policy"]
         return "".join(
-            f'<span class="chip">{html.escape(str(item))}</span>'
+            f'<span class="chip">{html.escape(ApprovalManager._reason_zh(item))}</span>'
             for item in items
+        )
+
+    @staticmethod
+    def _parse_summary(summary):
+        """Parse 'tool {json}' summary. Return (tool, args) or None."""
+        text = "" if summary is None else str(summary).strip()
+        brace = text.find("{")
+        if brace <= 0:
+            return None
+        tool = text[:brace].strip()
+        payload = text[brace:]
+        if not tool or " " in tool:
+            return None
+        try:
+            data = json.loads(payload)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        return tool, data
+
+    @staticmethod
+    def _fmt_arg(value) -> str:
+        if isinstance(value, (dict, list)):
+            return json.dumps(value, ensure_ascii=False, default=str)
+        if value is None:
+            return "null"
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        return str(value)
+
+    @staticmethod
+    def _operation_html(summary) -> str:
+        parsed = ApprovalManager._parse_summary(summary)
+        if parsed is None:
+            safe = html.escape("" if summary is None else str(summary))
+            return f'<pre class="summary">{safe}</pre>'
+        tool, data = parsed
+        tags = [
+            '<span class="tag tag-tool"><span class="tag-k">工具</span>'
+            f"{html.escape(tool)}</span>"
+        ]
+        name = data.get("name")
+        host = data.get("host")
+        host_bits = []
+        if name not in (None, ""):
+            host_bits.append(ApprovalManager._fmt_arg(name))
+        if host not in (None, "") and host != name:
+            host_bits.append(ApprovalManager._fmt_arg(host))
+        if host_bits:
+            tags.append(
+                '<span class="tag tag-host"><span class="tag-k">主机</span>'
+                f"{html.escape(' · '.join(host_bits))}</span>"
+            )
+        command = data.get("command")
+        command_html = ""
+        if command not in (None, ""):
+            command_html = (
+                '<pre class="command" title="可复制">'
+                f"{html.escape(ApprovalManager._fmt_arg(command))}</pre>"
+            )
+        skip = {"command", "name", "host"}
+        rows = []
+        # timeout first when present, then remaining args
+        keys = []
+        if "timeout" in data:
+            keys.append("timeout")
+        keys.extend(k for k in data.keys() if k not in skip and k != "timeout")
+        labels = {"timeout": "超时"}
+        for key in keys:
+            label = labels.get(key, str(key))
+            rows.append(
+                "<li><span class=\"k\">"
+                f"{html.escape(label)}</span>"
+                "<span class=\"v\">"
+                f"{html.escape(ApprovalManager._fmt_arg(data.get(key)))}"
+                "</span></li>"
+            )
+        params_html = f'<ul class="params">{"".join(rows)}</ul>' if rows else ""
+        return (
+            '<div class="op-detail">'
+            f'<div class="op-head">{"".join(tags)}</div>'
+            f"{command_html}{params_html}"
+            "</div>"
         )
 
     @staticmethod
@@ -532,7 +677,7 @@ class ApprovalManager:
         )
         badge_class = ApprovalManager._risk_badge_class(int(level))
         chips = ApprovalManager._reason_chips(reasons)
-        safe_summary = html.escape(summary)
+        detail = ApprovalManager._operation_html(summary)
         safe_token = html.escape(token, quote=True)
         safe_level = html.escape(str(level))
         try:
@@ -541,6 +686,7 @@ class ApprovalManager:
             timeout_sec = 120
         if timeout_sec < 1:
             timeout_sec = 120
+        urgent = " urgent" if timeout_sec < 30 else ""
         css = """
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
@@ -548,50 +694,97 @@ body{min-height:100vh;background:#0b0f14;color:#e6edf3;
 font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif;
 display:flex;justify-content:center;align-items:flex-start;padding:24px 16px}
 .wrap{width:100%;max-width:640px}
-.card{background:#12181f;border:1px solid #243040;border-radius:12px;padding:24px;
-box-shadow:0 12px 40px rgba(0,0,0,.45)}
-.badge{display:inline-block;font-weight:700;letter-spacing:.04em;padding:6px 14px;
-border-radius:999px;font-size:15px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.expired-banner{display:none;margin:0 0 12px;padding:12px 14px;border-radius:10px;
+background:#7f1d1d;border:1px solid #ef4444;color:#fecaca;font-weight:700;text-align:center}
+body.expired .expired-banner{display:block}
+.card{background:#12181f;border:1px solid #243040;border-radius:12px;padding:20px;
+box-shadow:0 12px 40px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:16px}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.head-main{display:flex;flex-direction:column;gap:10px;min-width:0}
+.badge{display:inline-block;align-self:flex-start;font-weight:700;letter-spacing:.04em;
+padding:6px 14px;border-radius:999px;font-size:15px;
+font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .badge.r2{background:#7f1d1d;color:#fecaca;border:1px solid #ef4444}
 .badge.r1{background:#78350f;color:#fde68a;border:1px solid #f59e0b}
 .badge.r0{background:#1e293b;color:#cbd5e1;border:1px solid #64748b}
-h1{margin:14px 0 16px;font-size:22px;font-weight:700}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+h1{margin:0;font-size:22px;font-weight:700}
+.countdown{flex:0 0 auto;margin:0;padding:8px 12px;border-radius:10px;
+background:#1c1910;border:1px solid #854d0e;color:#fbbf24;font-weight:700;
+font-variant-numeric:tabular-nums;font-size:15px;line-height:1.3;text-align:right}
+.countdown.urgent{background:#3f1212;border-color:#ef4444;color:#f87171}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0}
 .chip{background:#1c2633;border:1px solid #334155;color:#cbd5e1;border-radius:999px;
-padding:4px 10px;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-pre.summary{margin:0 0 20px;padding:14px;background:#070b10;border:1px solid #1f2a37;
+padding:4px 10px;font-size:12px}
+.op-detail{display:flex;flex-direction:column;gap:10px;padding:14px;background:#0f1720;
+border:1px solid #2a3a4d;border-radius:10px}
+.op-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tag{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;
+font-size:12px;background:#1c2633;border:1px solid #334155;color:#e2e8f0}
+.tag-k{color:#94a3b8;font-size:11px}
+.tag-tool{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre.command,pre.summary{margin:0;padding:16px;background:#070b10;border:1px solid #1f2a37;
 border-radius:8px;color:#86efac;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;
-overflow-x:hidden;overflow-y:auto;max-height:240px}
-.grant-card{display:flex;align-items:center;gap:10px;padding:12px 14px;margin-bottom:16px;
+white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;
+overflow-x:hidden;overflow-y:auto;user-select:all;cursor:text}
+pre.command{font-size:18px;line-height:1.55;font-weight:600;max-height:280px}
+pre.summary{font-size:13px;line-height:1.5;max-height:240px}
+.params{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.params li{display:flex;gap:10px;font-size:12px;line-height:1.5;color:#94a3b8}
+.params .k{flex:0 0 auto;min-width:72px;color:#64748b}
+.params .v{color:#cbd5e1;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+word-break:break-word}
+.grant-card{display:flex;align-items:center;gap:10px;padding:12px 14px;margin:0 0 16px;
 background:#0f1720;border:1px solid #2a3a4d;border-radius:8px;cursor:pointer}
 .grant-card input{width:18px;height:18px;accent-color:#22c55e;flex:0 0 auto}
 .actions{display:flex;gap:12px}
 .btn{flex:1;font-size:16px;font-weight:700;padding:14px 16px;border-radius:8px;cursor:pointer}
 .btn.approve{background:#16a34a;color:#fff;border:1px solid #16a34a}
 .btn.deny{background:transparent;color:#f87171;border:2px solid #ef4444}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.meta{margin-top:16px;color:#94a3b8;font-size:12px;line-height:1.7}
-.countdown{color:#fbbf24;font-variant-numeric:tabular-nums;margin:0 0 6px}
-@media (max-width:640px){.card{padding:18px}.actions{flex-direction:column}h1{font-size:20px}}
+.btn:disabled,.btn.approve:disabled,.btn.deny:disabled{background:#334155;color:#94a3b8;
+border:1px solid #475569;opacity:1;cursor:not-allowed;filter:grayscale(1)}
+.grant-card:has(input:disabled){opacity:.55;cursor:not-allowed}
+.meta{margin:0;color:#94a3b8;font-size:12px;line-height:1.7}
+@media (max-width:640px){.card{padding:16px}.actions{flex-direction:column}h1{font-size:20px}
+.card-head{flex-direction:column}.countdown{align-self:stretch;text-align:left}
+pre.command{font-size:16px}}
 """
         js = f"""
 (function(){{
   var left={timeout_sec};
   var el=document.getElementById("sec");
   var box=document.getElementById("countdown");
+  var banner=document.getElementById("expired-banner");
   if(!el)return;
+  function paint(){{
+    el.textContent=String(left);
+    if(box){{
+      if(left<30)box.classList.add("urgent");
+      else box.classList.remove("urgent");
+    }}
+  }}
+  function expire(){{
+    left=0;
+    el.textContent="0";
+    if(box){{
+      box.classList.add("urgent");
+      box.textContent="已过期，自动拒绝";
+    }}
+    if(banner)banner.hidden=false;
+    document.body.classList.add("expired");
+    var buttons=document.querySelectorAll("button");
+    for(var i=0;i<buttons.length;i++)buttons[i].disabled=true;
+    var grants=document.querySelectorAll(".grant-card input");
+    for(var j=0;j<grants.length;j++)grants[j].disabled=true;
+  }}
+  paint();
   var t=setInterval(function(){{
     left-=1;
     if(left<=0){{
-      el.textContent="0";
-      if(box)box.textContent="已过期，自动拒绝";
-      var buttons=document.querySelectorAll("button");
-      for(var i=0;i<buttons.length;i++)buttons[i].disabled=true;
+      expire();
       clearInterval(t);
       return;
     }}
-    el.textContent=String(left);
+    paint();
   }},1000);
 }})();
 """
@@ -605,11 +798,17 @@ background:#0f1720;border:1px solid #2a3a4d;border-radius:8px;cursor:pointer}
 </head>
 <body>
 <main class="wrap">
+<div class="expired-banner" id="expired-banner" hidden>审批已过期，操作已自动拒绝</div>
 <section class="card">
+<header class="card-head">
+<div class="head-main">
 <div class="badge {badge_class}">R{safe_level}</div>
 <h1>高危操作审核</h1>
+</div>
+<p class="countdown{urgent}" id="countdown">剩余 <span id="sec">{timeout_sec}</span> 秒</p>
+</header>
 <div class="chips">{chips}</div>
-<pre class="summary">{safe_summary}</pre>
+{detail}
 <form method="post" action="/approve/{safe_token}">
 {grant_box}
 <div class="actions">
@@ -617,7 +816,6 @@ background:#0f1720;border:1px solid #2a3a4d;border-radius:8px;cursor:pointer}
 <button class="btn approve" type="submit" name="decision" value="approve">批准</button>
 </div>
 </form>
-<p class="meta countdown" id="countdown">剩余 <span id="sec">{timeout_sec}</span> 秒</p>
 <p class="meta">链接一次性 · 超时自动拒绝 · AI 无法自行批准</p>
 </section>
 </main>
