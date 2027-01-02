@@ -11,6 +11,9 @@ from ssh_mcp.approval import ApprovalManager, classify_risk
 
 @pytest.mark.parametrize("tool,args,level", [
     ("ssh_execute", {"command": "ls -la"}, 0),
+    ("ssh_execute", {"command": "ls 2>&1"}, 0),
+    ("ssh_execute", {"command": "docker-compose version 2>&1 | head -2"}, 0),
+    ("ssh_execute", {"command": "docker-compose down -v"}, 2),
     ("ssh_execute", {"command": "systemctl status nginx"}, 0),
     ("ssh_execute", {"command": "cp a b"}, 1),
     ("ssh_execute", {"command": "systemctl restart nginx"}, 1),
