@@ -26,6 +26,23 @@
 - `docs/SECURITY.md` 新增「配置层级与拦截顺序」章节（优先级表、六层拦截链、
   三个常见误配）；明确 `SSH_FORCE_ENV_CONFIG` 为预留未实现，启动时输出告警。
 
+### 发版过程记录
+
+- 升版依据：审批页结构化详情与布局调整属向后兼容的功能新增，按语义化版本
+  从 2.10.0 升次版本号到 2.11.0，同时带上 2.10.0 之后的文案修复与文档整理。
+- 版本源同步：`VERSION`、`pyproject.toml`、`package.json`/`lock`、
+  `ssh_mcp/__init__.py`、两份 `SKILL.md` 全部为 2.11.0，`sync_version.py --check`
+  通过；发布前全量测试 524 passed（仅 1 条 Windows 符号链接用例受权限限制）。
+- 提交：`master` 0776edd、`develop` 8e03771、`safe` f06e606；推送前再次
+  fetch 核对远端未变动，三分支均为快进推送。
+- 标签：`v2.11.0` 打在 `master` 上并推送，发布工作流随标签触发。
+- 工作流（一次通过，无手动 Re-run）：打包与隔离安装 79s、
+  GitHub Release 19s、MCP Registry 14s。
+- 产物：`ssh_licco-2.11.0-py3-none-any.whl`、`ssh_licco-2.11.0.tar.gz`、
+  `ssh-licco-2.11.0.tgz`、`SHA256SUMS`。
+- 三处核对：PyPI JSON 返回 200 且含 2.11.0；GitHub Release 非草稿且
+  四个附件齐全；MCP Registry 发布成功。
+
 ---
 
 ## [2.10.0] - 2026-12-30
