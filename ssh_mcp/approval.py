@@ -476,7 +476,23 @@ class ApprovalManager:
                 form = self.rfile.read(length).decode(errors="replace")
                 outcome["approved"] = "decision=approve" in form
                 outcome["grant"] = "grant=on" in form
-                body = b"<html><body>Decision recorded. You can close this tab.</body></html>"
+                verdict = "已批准" if outcome["approved"] else "已拒绝"
+                color = "#16a34a" if outcome["approved"] else "#dc2626"
+                body = (
+                    "<!doctype html><html lang=\"zh-CN\"><head>"
+                    "<meta charset=\"utf-8\"><title>审批结果</title></head>"
+                    "<body style=\"margin:0;min-height:100vh;background:#0b0f14;"
+                    "color:#e6edf3;display:flex;align-items:center;"
+                    "justify-content:center;font-family:-apple-system,"
+                    "\"Segoe UI\",\"PingFang SC\",sans-serif\">"
+                    f"<p style=\"font-size:18px;font-weight:700;color:{color}\">"
+                    f"{verdict}</p>"
+                    "<script>"
+                    "setTimeout(function(){"
+                    "window.open('','_self');window.close();"
+                    "},400);"
+                    "</script></body></html>"
+                ).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -649,14 +665,22 @@ class ApprovalManager:
         if "timeout" in data:
             keys.append("timeout")
         keys.extend(k for k in data.keys() if k not in skip and k != "timeout")
-        labels = {"timeout": "超时"}
+        labels = {
+            "timeout": "执行超时（秒）",
+            "use_sudo": "sudo 提权",
+        }
         for key in keys:
             label = labels.get(key, str(key))
+            value = data.get(key)
+            if isinstance(value, bool):
+                shown = "是" if value else "否"
+            else:
+                shown = ApprovalManager._fmt_arg(value)
             rows.append(
                 "<li><span class=\"k\">"
                 f"{html.escape(label)}</span>"
                 "<span class=\"v\">"
-                f"{html.escape(ApprovalManager._fmt_arg(data.get(key)))}"
+                f"{html.escape(shown)}"
                 "</span></li>"
             )
         params_html = f'<ul class="params">{"".join(rows)}</ul>' if rows else ""
@@ -805,7 +829,7 @@ pre.command{font-size:16px}}
 <div class="badge {badge_class}">R{safe_level}</div>
 <h1>高危操作审核</h1>
 </div>
-<p class="countdown{urgent}" id="countdown">剩余 <span id="sec">{timeout_sec}</span> 秒</p>
+<p class="countdown{urgent}" id="countdown">审批剩余 <span id="sec">{timeout_sec}</span> 秒</p>
 </header>
 <div class="chips">{chips}</div>
 {detail}
