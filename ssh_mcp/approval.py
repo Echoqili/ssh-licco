@@ -37,6 +37,17 @@ _READONLY_COMMANDS = {
     # Interpreters and package managers are intentionally NOT read-only.
     "git",
 }
+
+# fd duplication / close (2>&1, >&2, 1>&2, 2>&-). The '&' is not a separator.
+_FD_DUP_RE = re.compile(r"\d*(?:>>?|<<?)&(?:\d+|-)")
+# &>file / &>>file redirects both streams; keep '&' from splitting commands.
+_AMP_REDIRECT_RE = re.compile(r"&>>?")
+_COMPOSE_VALUE_FLAGS = {
+    "-f", "--file", "-p", "--project-name", "--project-directory",
+    "--env-file", "--profile", "--ansi", "--progress", "--parallel",
+}
+_COMPOSE_READONLY = {"version", "ps", "logs", "images", "config"}
+_COMPOSE_WRITE = {"up", "down", "restart", "stop", "start", "build", "pull"}
 _WRITE_COMMANDS = {
     "cp", "mv", "touch", "mkdir", "tee", "chmod", "chown", "ln",
     "install", "rsync", "scp", "tar", "zip", "unzip", "gzip", "gunzip",
@@ -60,9 +71,69 @@ def _base_command(command: str) -> tuple[str, list[str]]:
     return parts[0].rsplit("/", 1)[-1], parts[1:]
 
 
+def _protect_fd_redirects(command: str) -> tuple[str, list[str]]:
+    """Replace fd redirects so '&' is not treated as a command separator."""
+    held: list[str] = []
+
+    def hold(match: re.Match[str]) -> str:
+        held.append(match.group(0))
+        return f"\x00{len(held) - 1}\x00"
+
+    protected = _FD_DUP_RE.sub(hold, command)
+    protected = _AMP_REDIRECT_RE.sub(hold, protected)
+    return protected, held
+
+
+def _restore_fd_redirects(piece: str, held: list[str]) -> str:
+    for i, orig in enumerate(held):
+        piece = piece.replace(f"\x00{i}\x00", orig)
+    return piece
+
+
+def _without_fd_dups(command: str) -> str:
+    """Drop fd duplication so 2>&1 is not mistaken for a file write."""
+    return _FD_DUP_RE.sub(" ", command)
+
+
 def _split_commands(command: str) -> list[str]:
     """Split a shell string on command separators (conservative)."""
-    return [p.strip() for p in re.split(r"(?:;|&&|\|\||\n|[|&])", command) if p.strip()]
+    protected, held = _protect_fd_redirects(command)
+    parts: list[str] = []
+    for raw in re.split(r"(?:;|&&|\|\||\n|[|&])", protected):
+        piece = _restore_fd_redirects(raw.strip(), held)
+        if piece:
+            parts.append(piece)
+    return parts
+
+
+def _compose_args(base: str, rest: list[str]) -> list[str] | None:
+    """Return compose argv after the tool name, or None if not compose."""
+    if base == "docker-compose":
+        return rest
+    if base in {"docker", "podman"} and rest and rest[0] == "compose":
+        return rest[1:]
+    return None
+
+
+def _compose_subcommand(args: list[str]) -> str:
+    i = 0
+    while i < len(args):
+        token = args[i]
+        if token == "--":
+            i += 1
+            break
+        if token in _COMPOSE_VALUE_FLAGS:
+            i += 2
+            continue
+        if token.startswith("-"):
+            i += 1
+            continue
+        return token
+    return args[i] if i < len(args) else ""
+
+
+def _compose_has_volumes_flag(args: list[str]) -> bool:
+    return any(a in {"-v", "--volumes"} or a.startswith("--volumes=") for a in args)
 
 
 def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
@@ -133,7 +204,7 @@ def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
         )
         # Only the destination counts: copying ~/.bashrc *out* for backup
         # is a read, copying *onto* it is persistence.
-        write_targets = re.findall(r">>?\s*([^\s;|&]+)", command)
+        write_targets = re.findall(r">>?\s*([^\s;|&]+)", _without_fd_dups(command))
         if base == "tee" or (
             base == "sed" and any(a.startswith("-i") for a in rest)
         ):
@@ -150,6 +221,22 @@ def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
             if base == "crontab" and "-l" in rest:
                 return 0, [], category
             return 2, [f"high-risk command: {base}"], category
+        compose_args = _compose_args(base, rest)
+        if compose_args is not None:
+            sub = _compose_subcommand(compose_args)
+            if not sub and any(a in {"-v", "--version"} for a in compose_args):
+                return 0, [], category
+            if (
+                sub in {"rm", "prune"}
+                or "prune" in compose_args
+                or (sub == "down" and _compose_has_volumes_flag(compose_args))
+            ):
+                return 2, [f"compose destructive: {sub or 'unknown'}"], category
+            if sub in _COMPOSE_READONLY:
+                return 0, [], category
+            if sub in _COMPOSE_WRITE:
+                return 1, [f"compose state change: {sub}"], category
+            return 2, [f"unclassified command: {base}"], category
         if base in {"docker", "podman"} and rest:
             destructive_docker = (
                 rest[0] in {"run", "create", "exec", "rm", "rmi", "build", "pull", "push"}
@@ -163,7 +250,7 @@ def classify_risk(tool: str, args: dict) -> tuple[int, list[str], str]:
             a in {"install", "remove", "uninstall", "upgrade", "update"} for a in rest
         ):
             return 2, ["package management"], category
-        if re.search(r">>?\s*\S", command) or base in _WRITE_COMMANDS:
+        if re.search(r">>?\s*\S", _without_fd_dups(command)) or base in _WRITE_COMMANDS:
             return 1, ["writes to remote filesystem"], category
         if base == "sed" and any(a.startswith("-i") for a in rest):
             return 1, ["in-place edit"], category
