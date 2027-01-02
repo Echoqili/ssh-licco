@@ -33,8 +33,20 @@
   文档整理。
 - 版本号纠偏：该批改动最初被按次版本号发布为 2.11.0，经确认属修复/优化
   性质，改回补丁号 2.10.1：删除 GitHub Release 与 `v2.11.0` 标签，以
-  `v2.10.1` 重新发布；PyPI 上的 2.11.0 文件已 yank（隐藏，不再作为默认
-  安装版本），两者代码内容一致。
+  `v2.10.1` 重新发布；PyPI 上的 2.11.0 文件需在网页端 yank（隐藏）后
+  不再作为默认安装版本，两者代码内容一致。
+- 版本源同步：`VERSION`、`pyproject.toml`、`package.json`/`lock`、
+  `ssh_mcp/__init__.py`、两份 `SKILL.md` 全部为 2.10.1，`sync_version.py --check`
+  通过；发布前全量测试 524 passed（仅 1 条 Windows 符号链接用例受权限限制）。
+- 提交：`master` 47a1946、`develop` f928dd5、`safe` 690cfac；推送前再次
+  fetch 核对远端未变动，三分支均为快进推送。
+- 标签：`v2.10.1` 打在 `master` 上并推送，发布工作流随标签触发。
+- 工作流（一次通过，无手动 Re-run）：打包与隔离安装 119s、
+  GitHub Release 15s、MCP Registry 8s。
+- 产物：`ssh_licco-2.10.1-py3-none-any.whl`、`ssh_licco-2.10.1.tar.gz`、
+  `ssh-licco-2.10.1.tgz`、`SHA256SUMS`。
+- 三处核对：PyPI JSON 返回 200 且含 2.10.1；GitHub Release 非草稿且
+  四个附件齐全；MCP Registry 发布成功。
 - 版本源同步：`VERSION`、`pyproject.toml`、`package.json`/`lock`、
   `ssh_mcp/__init__.py`、两份 `SKILL.md` 全部为 2.11.0，`sync_version.py --check`
   通过；发布前全量测试 524 passed（仅 1 条 Windows 符号链接用例受权限限制）。
