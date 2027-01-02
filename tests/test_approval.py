@@ -116,3 +116,105 @@ def test_session_grant_never_for_sudo(monkeypatch):
     m._session_grants.add("docker:restart")
     assert not m.needs_approval(1, "docker:restart")
     assert m.needs_approval(2, "execute:sudo")
+
+
+def test_approval_page_chinese_copy():
+    page = ApprovalManager._page_html(
+        'ssh_execute {"command": "kill 1"}',
+        2,
+        ["high-risk command: kill"],
+        "execute:kill",
+        "tok",
+    )
+    assert "高危操作审核" in page
+    assert "本次会话内同类操作免审" in page
+    assert "链接一次性" in page
+    assert "超时自动拒绝" in page
+    assert "AI 无法自行批准" in page
+    assert "拒绝" in page
+    assert "批准" in page
+    never = ApprovalManager._page_html(
+        "ssh_execute {}", 2, ["sudo execution"], "execute:sudo", "tok"
+    )
+    assert "本次会话内同类操作免审" not in never
+    assert 'name="grant"' not in never
+
+
+def test_approval_page_key_elements():
+    page = ApprovalManager._page_html(
+        '<script>alert(1)</script>',
+        2,
+        ["high-risk command: kill", "<b>x</b>"],
+        "execute:kill",
+        "tok",
+    )
+    assert 'class="badge r2"' in page
+    assert ">R2<" in page
+    assert 'class="chip"' in page
+    assert "high-risk command: kill" in page
+    assert "&lt;b&gt;x&lt;/b&gt;" in page
+    assert "<b>x</b>" not in page
+    assert 'class="summary"' in page
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    assert "<script>alert(1)</script>" not in page
+    assert 'name="decision" value="deny"' in page
+    assert 'name="decision" value="approve"' in page
+    assert "autofocus" in page
+    assert 'name="grant"' in page
+    assert 'action="/approve/tok"' in page
+    assert 'id="sec"' in page
+    assert "120" in page
+    assert "max-width:640px" in page
+    r1 = ApprovalManager._page_html("cp a b", 1, ["writes to remote filesystem"],
+                                    "execute:cp", "tok")
+    assert 'class="badge r1"' in r1
+    assert ">R1<" in r1
+    assert "已过期，自动拒绝" in page
+    assert "disabled=true" in page
+
+
+def test_approval_page_custom_timeout():
+    page = ApprovalManager._page_html(
+        'ssh_execute {"command": "kill 1"}',
+        2,
+        ["high-risk command: kill"],
+        "execute:kill",
+        "tok",
+        timeout=45,
+    )
+    assert '<span id="sec">45</span>' in page
+    assert "var left=45;" in page
+    assert "剩余 <span id=\"sec\">45</span> 秒" in page
+    assert "var left=120;" not in page
+    assert '<span id="sec">120</span>' not in page
+    assert "已过期，自动拒绝" in page
+    assert "disabled=true" in page
+
+
+@pytest.mark.asyncio
+async def test_local_page_countdown_uses_manager_timeout(monkeypatch, capsys):
+    monkeypatch.setenv("SSH_APPROVAL_MODE", "high-risk")
+    monkeypatch.setenv("SSH_APPROVAL_OPEN_BROWSER", "false")
+    monkeypatch.setenv("SSH_APPROVAL_TIMEOUT", "45")
+    m = ApprovalManager()
+    ctx = SimpleNamespace(session=None)
+    import asyncio
+
+    task = asyncio.create_task(
+        m.request(ctx, "ssh_docker", {"action": "build"}, 2, ["test"], "docker:build")
+    )
+    url = None
+    for _ in range(100):
+        await asyncio.sleep(0.05)
+        err = capsys.readouterr().err
+        if "Approve at: " in err:
+            url = err.split("Approve at: ")[1].strip()
+            break
+    assert url and url.startswith("http://127.0.0.1:")
+    html = urllib.request.urlopen(url, timeout=5).read().decode()
+    assert '<span id="sec">45</span>' in html
+    assert "var left=45;" in html
+    assert "var left=120;" not in html
+    req = urllib.request.Request(url, data=b"decision=deny", method="POST")
+    urllib.request.urlopen(req, timeout=5).read()
+    assert not await task
