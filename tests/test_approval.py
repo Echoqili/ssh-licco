@@ -100,7 +100,9 @@ async def test_local_page_fallback_approve(monkeypatch, capsys):
             break
     assert url and url.startswith("http://127.0.0.1:")
     req = urllib.request.Request(url, data=b"decision=approve", method="POST")
-    urllib.request.urlopen(req, timeout=5).read()
+    result_page = urllib.request.urlopen(req, timeout=5).read().decode()
+    assert "已批准" in result_page
+    assert "30</span> 秒后自动关闭" in result_page
     assert await task
 
 
